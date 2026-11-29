@@ -179,6 +179,8 @@
   .x:hover { color: var(--warn); border-color: var(--warn); }
   .x:disabled { opacity: .35; cursor: default; }
   .tbl-fix col.c-name { width: 24%; } .tbl-fix col.c-role { width: 16%; } .tbl-fix col.c-x { width: 50px; }
+  .tstep { color: var(--muted); font-size: 20px; text-align: center; }
+  .addpt { white-space: nowrap; }
   .tcols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 24px; }
   @media (max-width: 900px) { .tcols { grid-template-columns: minmax(0, 1fr); } }
   @media (max-width: 640px) {
@@ -202,6 +204,10 @@
   .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 10px 0; }
   .tile { background: var(--field); border: 1px solid var(--rule); border-left: 4px solid var(--accent); border-radius: 6px; padding: 8px 12px; min-width: 0; }
   .tile.key { border-left-color: var(--label); }
+  .wide-tile { grid-column: 1 / -1; }
+  .legs { display: grid; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--rule); }
+  .leg { font-family: var(--f-body); font-weight: 500; font-size: 14px; color: var(--ink); line-height: 1.35; }
+  .warnline { color: var(--warn) !important; font-weight: 600 !important; }
   .tile.key dd { color: var(--label); }
   .tile dt { font-family: var(--f-display); font-weight: 500; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
   .tile dd { margin: 2px 0 0; font-family: var(--f-data); font-weight: 600; font-size: 24px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; line-height: 1.15; }
@@ -383,8 +389,9 @@
 
     <div class="tcols"><div>
   <h3>T fixes (IAFs)</h3>
+    <p class="hint">Toward the IF: each distance is to the next point, and the last one is to the IF. Use “+ Point” for a fix between the IAF and the IF.</p>
     <table>
-      <thead><tr><th>Side</th><th>Fix</th><th class="num">Published ft</th><th class="num">To IF NM</th><th class="num">Cold corr.</th></tr></thead>
+      <thead><tr><th>Side</th><th>Fix</th><th class="num">Published ft</th><th class="num">To next NM</th><th class="num">Cold corr.</th><th></th></tr></thead>
       <tbody id="tRows"></tbody>
     </table>
 
@@ -433,7 +440,7 @@
       <ul class="notes">
         <li><b>Cold weather correction</b> (every fix, T fix, sector altitude and the MDA/DA): CAP GEN altitude correction chart, or TC Accurate / Simplified from AC 500-020. Height is measured above the aerodrome elevation (the altimeter setting source); it defaults to the TDZE. CAP GEN rounds an MDA/DA up to the next 10 ft and any other altitude up to the next 100 ft.</li>
         <li><b>SCDA</b> (LNAV, LOC, LOC/BC, VOR, NDB; AC 700-028): a constant angle from 50 ft over the TDZE outward through every fix entered, as in the SCDA Calculator. The steepest segment sets the angle, so the path is at or above every fix. The top of descent is optional: when entered, it shows where the path reaches that altitude, measured from the nearest fix inbound of it. "Cross at" adds a 100 ft buffer to the path height at each step-down fix (not used in the calculation).</li>
-        <li><b>T fix to IF</b>: the gradient, angle and rate of descent needed to leave a T fix at its altitude and be at the IF at the IF altitude (corrected altitudes when the temperature is entered).</li>
+        <li><b>T fix to IF</b>: the gradient, angle and rate of descent needed to leave a T fix at its altitude and be at the IF at the IF altitude (corrected altitudes when the temperature is entered). With points between the IAF and the IF, each leg is also worked out, and a warning shows if one constant descent would go below a point.</li>
         <li><b>Glide slope intercept</b> (ILS, LPV, LNAV/VNAV): the IF altitude is held until the glide slope comes down to it, so it is always met from below, then the glide slope is followed to the DA. The intercept is where the glide slope, from the TCH over the threshold at the published angle, reaches the IF altitude. The FAF is crossed on the glide slope; its height there is shown with the chart altitude and, on a cold day, what the altimeter will read. The ILS glide slope and the LPV path are geometric and do not change with temperature, but the altimeter does: flown at the published altitude on a cold day the aircraft is lower and meets the glide path closer in. Flown at the corrected altitude it meets the path close to the published point.</li>
         <li><b>LNAV/VNAV</b>: a baro-VNAV path is flown on the altimeter, so it is flatter and lower when it is cold. The angle shown is an estimate from the ISA deviation. Do not use baro-VNAV below the chart's temperature limit.</li>
       </ul>
@@ -487,7 +494,7 @@ const blankFix = role => ({ n: '', r: role || '', a: '', d: '' });
 const blankApproach = () => ({
   appr: '', type: 'LNAV', tdze: '', mins: '', tod: '', gpa: '', tch: '', vtemp: '', aeroElev: '',
   fixes: [blankFix('FAF'), blankFix('IF')],
-  t: [{ n: '', a: '', d: '' }, { n: '', a: '', d: '' }],
+  t: [{ n: '', a: '', d: '', steps: [] }, { n: '', a: '', d: '', steps: [] }],
   msa: [{ s: '', a: '' }, { s: '', a: '' }, { s: '', a: '' }, { s: '', a: '' }]
 });
 const APPR_KEYS = ['appr', 'type', 'tdze', 'mins', 'tod', 'gpa', 'tch', 'vtemp', 'aeroElev', 'fixes', 't', 'msa'];
@@ -501,7 +508,8 @@ function normalise(s) {
   if (s.use !== 'pub') s.use = 'corr';
   s.fixes = (s.fixes || []).map(f => ({ n: String(f.n || ''), r: ['SD', 'FAF', 'IF', 'IAF'].indexOf(f.r) >= 0 ? f.r : '', a: String(f.a == null ? '' : f.a), d: String(f.d == null ? '' : f.d) }));
   if (!s.fixes.length) s.fixes = [blankFix('FAF')];
-  s.t = [0, 1].map(i => { const x = (s.t || [])[i] || {}; return { n: String(x.n || ''), a: String(x.a == null ? '' : x.a), d: String(x.d == null ? '' : x.d) }; });
+  const pt = x => ({ n: String(x.n || ''), a: String(x.a == null ? '' : x.a), d: String(x.d == null ? '' : x.d) });
+  s.t = [0, 1].map(i => { const x = (s.t || [])[i] || {}; return Object.assign(pt(x), { steps: (x.steps || []).map(pt) }); });
   s.msa = (s.msa || []).map(m => ({ s: String(m.s || ''), a: String(m.a == null ? '' : m.a) }));
   ['appr', 'tdze', 'mins', 'tod', 'gpa', 'tch', 'vtemp', 'aeroElev', 'temp'].forEach(k => { s[k] = String(s[k] == null ? '' : s[k]); });
   return s;
@@ -692,16 +700,29 @@ function buildFixes() {
 }
 function buildT() {
   tBody.innerHTML = '';
+  const inputs = (tr, f) => ['n', 'a', 'd'].forEach(k => { const e = tr.querySelector('[data-k="' + k + '"]'); e.value = f[k]; e.addEventListener('input', () => { f[k] = e.value; changed(); }); });
+  const cells = (ph, aria) =>
+    '<td data-l="Fix"><input class="in txt" data-k="n" autocomplete="off" placeholder="' + ph + '" aria-label="' + aria + ' name"></td>' +
+    '<td class="num" data-l="Published ft"><input class="in al" data-k="a" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="' + aria + ' published altitude, feet"></td>' +
+    '<td class="num" data-l="To next NM"><input class="in al" data-k="d" inputmode="decimal" autocomplete="off" placeholder="0.0" aria-label="' + aria + ' distance to the next point toward the IF, NM"></td>' +
+    '<td class="num" data-l="Cold corr."><span class="out" data-o="cor">—</span></td>';
   state.t.forEach((f, i) => {
+    const side = i ? 'Right' : 'Left';
     const tr = document.createElement('tr');
-    tr.innerHTML =
-      '<td data-l="Side"><b>' + (i ? 'Right' : 'Left') + '</b></td>' +
-      '<td data-l="Fix"><input class="in txt" data-k="n" autocomplete="off" placeholder="IAF" aria-label="' + (i ? 'Right' : 'Left') + ' T fix name"></td>' +
-      '<td class="num" data-l="Published ft"><input class="in al" data-k="a" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="Published altitude, feet"></td>' +
-      '<td class="num" data-l="To IF NM"><input class="in al" data-k="d" inputmode="decimal" autocomplete="off" placeholder="0.0" aria-label="Distance to the IF, NM"></td>' +
-      '<td class="num" data-l="Cold corr."><span class="out" data-o="cor">—</span></td>';
-    ['n', 'a', 'd'].forEach(k => { const e = tr.querySelector('[data-k="' + k + '"]'); e.value = f[k]; e.addEventListener('input', () => { f[k] = e.value; changed(); }); });
+    tr.innerHTML = '<td data-l="Side"><b>' + side + '</b></td>' + cells('IAF', side + ' IAF') +
+      '<td class="del"><button type="button" class="btn small addpt" aria-label="Add a point between the ' + side.toLowerCase() + ' IAF and the IF">+ Point</button></td>';
+    inputs(tr, f);
+    tr.querySelector('.addpt').addEventListener('click', () => { f.steps.push({ n: '', a: '', d: '' }); buildT(); changed(); const ins = tBody.querySelectorAll('tr[data-side="' + i + '"] [data-k="n"]'); ins[ins.length - 1].focus(); });
     tBody.appendChild(tr);
+    f.steps.forEach((st, j) => {
+      const r = document.createElement('tr');
+      r.dataset.side = i;
+      r.innerHTML = '<td data-l="Side" class="tstep">↳</td>' + cells('Fix', side + ' point ' + (j + 1)) +
+        '<td class="del"><button type="button" class="x" aria-label="Remove this point">×</button></td>';
+      inputs(r, st);
+      r.querySelector('.x').addEventListener('click', () => { f.steps.splice(j, 1); buildT(); changed(); });
+      tBody.appendChild(r);
+    });
   });
 }
 function buildMsa() {
@@ -810,9 +831,11 @@ function update() {
   const label = i => fx[i].n || (fx[i].r ? ROLES.find(r => r[0] === fx[i].r)[1] : 'Fix ' + (i + 1));
 
   // ---- T fixes and sectors
-  const tf = state.t.map(f => ({ n: f.n.trim(), a: num(f.a), d: num(f.d) }));
+  const tf = state.t.map(f => ({ n: f.n.trim(), a: num(f.a), d: num(f.d), steps: f.steps.map(x => ({ n: x.n.trim(), a: num(x.a), d: num(x.d) })) }));
   const tCor = tf.map(f => cor(f.a, false));
-  Array.from(tBody.children).forEach((tr, i) => { tr.querySelector('[data-o="cor"]').innerHTML = corHtml(tCor[i], tf[i].a); });
+  const tStepCor = tf.map(f => f.steps.map(x => cor(x.a, false)));
+  { const outs = Array.from(tBody.querySelectorAll('[data-o="cor"]')); let k = 0;
+    tf.forEach((f, i) => { outs[k++].innerHTML = corHtml(tCor[i], f.a); f.steps.forEach((x, j) => { outs[k++].innerHTML = corHtml(tStepCor[i][j], x.a); }); }); }
   const ms = state.msa.map(m => ({ s: m.s.trim(), a: num(m.a) }));
   const msCor = ms.map(m => cor(m.a, false));
   Array.from(msaBody.children).forEach((tr, i) => { tr.querySelector('[data-o="cor"]').innerHTML = corHtml(msCor[i], ms[i].a); });
@@ -821,7 +844,7 @@ function update() {
   const minsCor = cor(pubMins, true);
   if (Number.isFinite(pubMins)) set('r-mins', minsCor && Number.isFinite(minsCor.fin) ? fmtInt(minsCor.fin) + ' <small>ft' + (minsCor.add ? ' (+' + fmtInt(minsCor.add) + ')' : '') + '</small>' : fmtInt(pubMins) + ' <small>ft</small>');
 
-  const R = { T: T, isNP: isNP, tdze: tdze, aero: aero, cx: cx, fx: fx, fixCor: fixCor, dist: dist, fafIdx: fafIdx, label: label, tf: tf, tCor: tCor, ms: ms, msCor: msCor, pubMins: pubMins, minsCor: minsCor, warns: warns };
+  const R = { T: T, isNP: isNP, tdze: tdze, aero: aero, cx: cx, fx: fx, fixCor: fixCor, dist: dist, fafIdx: fafIdx, label: label, tf: tf, tCor: tCor, tStepCor: tStepCor, ms: ms, msCor: msCor, pubMins: pubMins, minsCor: minsCor, warns: warns };
   $('rates').innerHTML = '';
   $('np-backlbl').textContent = 'Back from nearest fix';
   ['np-ang', 'np-grad', 'np-ratio', 'np-tod', 'np-back', 'np-mda', 'gp-alt', 'gp-pub', 'gp-cor', 'gp-unc', 'gp-faf', 'gp-vnav'].forEach(id => set(id, '—'));
@@ -941,17 +964,35 @@ function update() {
     else tf.forEach((t, i) => {
       if (!Number.isFinite(t.a)) return;
       const side = i ? 'Right' : 'Left', nm = t.n || 'IAF', head = side + ' · ' + esc(nm) + ' → ' + esc(label(ifI));
-      const c1 = tCor[i], c2 = fixCor[ifI];
-      const useC = tUse && c1 && c2 && Number.isFinite(c1.fin) && Number.isFinite(c2.fin);
-      const hi = useC ? c1.fin : t.a, lo = useC ? c2.fin : fx[ifI].a;
-      if (!(t.d > 0)) { tBox.push('<div class="tile"><dt>' + head + '</dt><dd><small>enter the distance to the IF</small></dd></div>'); return; }
-      const g = (hi - lo) / t.d;
+      // the leg: IAF, the points between, then the IF
+      const legPts = [{ n: nm, a: t.a, d: t.d, c: tCor[i] }].concat(t.steps.map((x, j) => ({ n: x.n || 'Point ' + (j + 1), a: x.a, d: x.d, c: tStepCor[i][j] })));
+      const okC = r => r && Number.isFinite(r.fin);
+      const useC = tUse && okC(fixCor[ifI]) && legPts.every(q => !Number.isFinite(q.a) || okC(q.c));
+      const alt = q => useC && okC(q.c) ? q.c.fin : q.a;
+      const lo = useC ? fixCor[ifI].fin : fx[ifI].a;
+      if (legPts.some(q => !(q.d > 0))) { tBox.push('<div class="tile"><dt>' + head + '</dt><dd><small>enter the distance from each point to the next</small></dd></div>'); return; }
+      const total = legPts.reduce((a, q) => a + q.d, 0), hi = alt(legPts[0]);
+      const g = (hi - lo) / total;
       if (!(g > 0)) { tBox.push('<div class="tile"><dt>' + head + '</dt><dd><small>no descent</small><span class="sub2">' + fmtInt(hi) + ' ft is at or below the IF altitude</span></dd></div>'); R.tdesc.push({ side: side, nm: nm, none: true }); return; }
       const ang = Math.atan(g / FT_PER_NM) * 180 / Math.PI;
-      R.tdesc.push({ side: side, nm: nm, g: g, ang: ang, hi: hi, lo: lo, d: t.d, cor: useC });
-      tBox.push('<div class="tile"><dt>' + head + '</dt><dd>' + fmtInt(g) + ' <small>ft/NM · ' + fmtDec(ang, 2) + '°</small>' +
-        '<span class="sub2">' + fmtInt(hi) + ' → ' + fmtInt(lo) + ' ft in ' + fmtNM(t.d) + ' NM' + (useC ? ' (corrected)' : '') + '</span>' +
-        '<span class="sub2">' + SPEEDS.map(k => k + ' kt ' + fmtInt(rateFpm(g, k))).join(' · ') + ' ft/min</span></dd></div>');
+      // legs, point to point, and a check that one constant descent stays at or above each point between
+      const legs = [];
+      let toIF = total;
+      const below = [];
+      legPts.forEach((q, j) => {
+        const nx = legPts[j + 1], a1 = alt(q), a2 = nx ? alt(nx) : lo, nmTo = nx ? nx.n : label(ifI);
+        if (j > 0 && Number.isFinite(a1) && lo + g * toIF < a1 - 0.5) below.push(q.n);
+        toIF -= q.d;
+        if (Number.isFinite(a1) && Number.isFinite(a2)) { const lg = (a1 - a2) / q.d; legs.push({ from: q.n, to: nmTo, a1: a1, a2: a2, d: q.d, g: lg }); }
+      });
+      R.tdesc.push({ side: side, nm: nm, g: g, ang: ang, hi: hi, lo: lo, d: total, cor: useC, legs: t.steps.length ? legs : [], below: below });
+      const rates = gg => SPEEDS.map(k => k + ' kt ' + fmtInt(rateFpm(gg, k))).join(' · ') + ' ft/min';
+      let h = '<div class="tile wide-tile"><dt>' + head + '</dt><dd>' + fmtInt(g) + ' <small>ft/NM · ' + fmtDec(ang, 2) + '°' + (t.steps.length ? ' · constant descent' : '') + '</small>' +
+        '<span class="sub2">' + fmtInt(hi) + ' → ' + fmtInt(lo) + ' ft in ' + fmtNM(total) + ' NM' + (useC ? ' (corrected)' : '') + '</span>' +
+        '<span class="sub2">' + rates(g) + '</span>';
+      if (below.length) h += '<span class="sub2 warnline">A constant descent goes below ' + below.map(esc).join(', ') + '. Descend leg by leg.</span>';
+      if (t.steps.length) h += '<span class="legs">' + legs.map(l => '<span class="leg"><b>' + esc(l.from) + ' → ' + esc(l.to) + '</b> ' + (l.g > 0 ? fmtInt(l.g) + ' ft/NM · ' + fmtDec(Math.atan(l.g / FT_PER_NM) * 180 / Math.PI, 2) + '°' : 'level') + ' · ' + fmtInt(l.a1) + ' → ' + fmtInt(l.a2) + ' ft in ' + fmtNM(l.d) + ' NM' + (l.g > 0 ? '<br>' + rates(l.g) : '') + '</span>').join('') + '</span>';
+      tBox.push(h + '</dd></div>');
     });
   }
   $('tDesc').innerHTML = tBox.join(''); $('tDescBox').hidden = !tBox.length;
@@ -1050,7 +1091,15 @@ function drawDiagram(R) {
   const pts = R.fx.map((f, i) => ({ d: R.dist[i], a: f.a, c: R.fixCor[i] && R.fixCor[i].add ? R.fixCor[i].fin : NaN, name: R.label(i), faf: i === R.fafIdx, i: i })).filter(p => Number.isFinite(p.d) && Number.isFinite(p.a));
   const ifI = R.fx.findIndex(f => f.r === 'IF');
   const tPts = [];
-  if (ifI >= 0 && Number.isFinite(R.dist[ifI])) R.tf.forEach((t, k) => { if (Number.isFinite(t.a) && t.d > 0) tPts.push({ d: R.dist[ifI] + t.d, a: t.a, c: R.tCor[k] && R.tCor[k].add ? R.tCor[k].fin : NaN, name: (t.n || (k ? 'Right' : 'Left') + ' IAF'), t: true, side: k }); });
+  const tChains = [];
+  if (ifI >= 0 && Number.isFinite(R.dist[ifI])) R.tf.forEach((t, k) => {
+    const legPts = [{ n: t.n || (k ? 'Right' : 'Left') + ' IAF', a: t.a, d: t.d, c: R.tCor[k] }].concat(t.steps.map((x, j) => ({ n: x.n || 'Point ' + (j + 1), a: x.a, d: x.d, c: R.tStepCor[k][j] })));
+    if (!Number.isFinite(t.a) || legPts.some(q => !(q.d > 0))) return;
+    let toIF = legPts.reduce((a, q) => a + q.d, 0);
+    const chain = [];
+    legPts.forEach((q, j) => { if (Number.isFinite(q.a)) chain.push({ d: R.dist[ifI] + toIF, a: q.a, c: q.c && q.c.add ? q.c.fin : NaN, name: q.n, t: true, side: k, iaf: j === 0 }); toIF -= q.d; });
+    tChains.push(chain); tPts.push(...chain);
+  });
   pts.push(...tPts);
   if (!Number.isFinite(R.tdze) || !pts.length) { el.hidden = true; return; }
   const W = 800, H = 370, L = 62, Rm = 22, T = 34, B = (R.isNP ? 40 : 86), pw = W - L - Rm, ph = H - T - B;
@@ -1092,9 +1141,11 @@ function drawDiagram(R) {
     if (Number.isFinite(gp.dPub) && gp.dPub > 0) {
       const iD = R.dist[gp.iIdx];
       const chain = pts.filter(p => !p.t && p.i >= gp.iIdx && p.d > gp.dPub).sort((a, b) => b.d - a.d).filter(p => ifI < 0 || p.i <= ifI);
-      const starts = tPts.length ? tPts : (chain.length ? [chain[0]] : []);
-      starts.forEach(st => {
+      const starts = tChains.length ? tChains : (chain.length ? [[chain[0]]] : []);
+      starts.forEach(tc => {
+        const st = tc[0];
         let d = 'M' + X(st.d) + ' ' + Y(st.a);
+        tc.slice(1).forEach(p => { d += ' L' + X(p.d) + ' ' + Y(p.a); });
         chain.forEach(p => { if (p !== st) d += ' L' + X(p.d) + ' ' + Y(p.a); });
         d += ' L' + X(gp.dPub) + ' ' + Y(gp.ia) + (Number.isFinite(gp.dDA) && gp.dDA < gp.dPub ? ' L' + X(gp.dDA) + ' ' + Y(gp.base + gp.grad * gp.dDA) : ' L' + X(0) + ' ' + Y(gp.base));
         s += '<path d="' + d + '" fill="none" stroke="var(--ink)" stroke-width="3" stroke-linejoin="round"/>';
@@ -1113,7 +1164,7 @@ function drawDiagram(R) {
     s += '<line x1="' + X(p.d) + '" y1="' + Y(p.a) + '" x2="' + X(p.d) + '" y2="' + Y(R.tdze) + '" stroke="var(--muted)" stroke-dasharray="3 4"/>';
     if (Number.isFinite(p.c)) s += '<line x1="' + X(p.d) + '" y1="' + Y(p.a) + '" x2="' + X(p.d) + '" y2="' + Y(p.c) + '" class="cold-s" stroke-width="2"/><path d="M' + (X(p.d) - 6) + ' ' + Y(p.c) + ' l6 -6 l6 6 l-6 6 z" class="cold-f"/><text x="' + (X(p.d) + 9) + '" y="' + (Y(p.c) + 5) + '" class="t-lab cold" style="font-size:14px">' + f(p.c) + '<tspan class="snow" dx="3">\u2744\uFE0E</tspan></text>';
     s += '<circle cx="' + X(p.d) + '" cy="' + Y(p.a) + '" r="5" fill="var(--surface)" stroke="var(--ink)" stroke-width="2"/>';
-    const twin = p.t && p.side === 1 && tPts.length === 2 && Math.abs(tPts[0].d - p.d) < xMax * .06;
+    const twin = p.t && p.side === 1 && tPts.some(q => q.side === 0 && Math.abs(q.d - p.d) < xMax * .06);
     s += twin ? '<text x="' + (X(p.d) - 12) + '" y="' + (Y(p.a) + 22) + '" text-anchor="end" class="t-name">' : '<text x="' + X(p.d) + '" y="' + (Y(Number.isFinite(p.c) ? Math.max(p.a, p.c) : p.a) - 12) + '" text-anchor="middle" class="t-name">' + esc(p.name) + (p.faf && p.name !== 'FAF' ? ' (FAF)' : '') + '</text>';
     s += '<text x="' + (X(p.d) - 8) + '" y="' + (Y(p.a) + 18) + '" text-anchor="end" class="t-muted">' + f(p.a) + '</text>';
   });
@@ -1141,7 +1192,12 @@ function buildReport() {
     const f = R.fx[i]; if (!f.n && !Number.isFinite(f.a)) return;
     L.push(pad(R.label(i).slice(0, 15), 16) + pad(f.r || '', 10) + padL(Number.isFinite(f.a) ? fmtInt(f.a) : '', 8) + padL(Number.isFinite(f.d) ? fmtNM(f.d) : '', 7) + padL(cv(R.fixCor[i], f.a), 8) + (R.isNP ? padL(tr.querySelector('[data-o="x"]').textContent.replace('—', ''), 8) : ''));
   });
-  const tl = R.tf.map((f, i) => Number.isFinite(f.a) ? '  ' + (i ? 'Right' : 'Left') + ' ' + (f.n || 'IAF') + ': ' + fmtInt(f.a) + ' ft, ' + (Number.isFinite(f.d) ? fmtNM(f.d) + ' NM to IF, ' : '') + 'today ' + cv(R.tCor[i], f.a) + ' ft' : '').filter(Boolean);
+  const tl = [];
+  R.tf.forEach((f, i) => {
+    if (!Number.isFinite(f.a)) return;
+    tl.push('  ' + (i ? 'Right' : 'Left') + ' ' + (f.n || 'IAF') + ': ' + fmtInt(f.a) + ' ft, ' + (Number.isFinite(f.d) ? fmtNM(f.d) + ' NM to ' + (f.steps.length ? 'next' : 'IF') + ', ' : '') + 'today ' + cv(R.tCor[i], f.a) + ' ft');
+    f.steps.forEach((x, j) => { if (Number.isFinite(x.a)) tl.push('    then ' + (x.n || 'point ' + (j + 1)) + ': ' + fmtInt(x.a) + ' ft, ' + (Number.isFinite(x.d) ? fmtNM(x.d) + ' NM to ' + (j === f.steps.length - 1 ? 'IF' : 'next') + ', ' : '') + 'today ' + cv(R.tStepCor[i][j], x.a) + ' ft'); });
+  });
   if (tl.length) { L.push(''); L.push('T FIXES'); tl.forEach(x => L.push(x)); }
   const sl = R.ms.map((m, i) => Number.isFinite(m.a) ? '  ' + (m.s || 'Sector ' + (i + 1)) + ': ' + fmtInt(m.a) + ' ft, today ' + cv(R.msCor[i], m.a) + ' ft' : '').filter(Boolean);
   if (sl.length) { L.push(''); L.push('SECTOR ALTITUDES'); sl.forEach(x => L.push(x)); }
@@ -1160,7 +1216,11 @@ function buildReport() {
   }
   if (R.tdesc.length) {
     L.push(''); L.push('T FIX TO IF DESCENT');
-    R.tdesc.forEach(t => L.push('  ' + t.side + ' ' + t.nm + ': ' + (t.none ? 'no descent' : fmtInt(t.g) + ' ft/NM, ' + fmtDec(t.ang, 2) + ' deg, ' + fmtInt(t.hi) + ' to ' + fmtInt(t.lo) + ' ft in ' + fmtNM(t.d) + ' NM' + (t.cor ? ' (corrected)' : '') + '; ' + SPEEDS.map(k => k + ' kt ' + fmtInt(rateFpm(t.g, k))).join(', ') + ' ft/min')));
+    R.tdesc.forEach(t => {
+      L.push('  ' + t.side + ' ' + t.nm + ': ' + (t.none ? 'no descent' : fmtInt(t.g) + ' ft/NM, ' + fmtDec(t.ang, 2) + ' deg, ' + fmtInt(t.hi) + ' to ' + fmtInt(t.lo) + ' ft in ' + fmtNM(t.d) + ' NM' + (t.cor ? ' (corrected)' : '') + '; ' + SPEEDS.map(k => k + ' kt ' + fmtInt(rateFpm(t.g, k))).join(', ') + ' ft/min'));
+      if (t.below && t.below.length) L.push('    A constant descent goes below ' + t.below.join(', ') + '. Descend leg by leg.');
+      (t.legs || []).forEach(l => L.push('    ' + l.from + ' to ' + l.to + ': ' + (l.g > 0 ? fmtInt(l.g) + ' ft/NM, ' : 'level, ') + fmtInt(l.a1) + ' to ' + fmtInt(l.a2) + ' ft in ' + fmtNM(l.d) + ' NM' + (l.g > 0 ? '; ' + SPEEDS.map(k => k + ' kt ' + fmtInt(rateFpm(l.g, k))).join(', ') + ' ft/min' : '')));
+    });
     L.push('');
   }
   const rt = Array.from($('rates').children).map(e => e.textContent.replace(/(\d) KT/, '$1 kt ')).join('  ');
@@ -1458,7 +1518,7 @@ loadAll(); update();
 <script>
 (function () {
   var el = document.getElementById('offlineStatus');
-  var CACHE = 'appcalc-v7', NEED = 6, done = false;
+  var CACHE = 'appcalc-v8', NEED = 6, done = false;
   function set(cls, txt) { el.className = 'pill ' + cls; el.textContent = txt; }
   function fail(txt) { if (!done) set('off', txt); }
   if (!('serviceWorker' in navigator)) { set('off', 'This view cannot save the app. Open the site in Safari and add it from there.'); return; }

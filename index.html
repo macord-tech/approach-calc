@@ -179,6 +179,7 @@
   .x:hover { color: var(--warn); border-color: var(--warn); }
   .x:disabled { opacity: .35; cursor: default; }
   .tbl-fix col.c-name { width: 24%; } .tbl-fix col.c-role { width: 16%; } .tbl-fix col.c-x { width: 50px; }
+  .tbl-ma { max-width: 640px; }
   .tstep { color: var(--muted); font-size: 20px; text-align: center; }
   .addpt { white-space: nowrap; }
   .tcols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 24px; }
@@ -248,7 +249,7 @@
   @media print {
     :root, :root:not([data-theme="light"]), :root[data-theme="dark"], :root[data-theme="light"] { color-scheme: light; --paper:#fff; --surface:#fff; --field:#fff; --ink:#000; --muted:#444; --rule:#999; --accent:#000; --accent-bg:#e6e6e6; --crit:#000; --warn:#000; --label:#333; }
     body { background: #fff !important; }
-    .hdr-btns, .saved, .sync, .export, .export-text, .x, #addFix, #addMsa, #offlineStatus, .sign { display: none !important; }
+    .hdr-btns, .saved, .sync, .export, .export-text, .x, #addFix, #addMsa, #addMa, #offlineStatus, .sign { display: none !important; }
     .panel { break-inside: avoid; }
   }
 </style>
@@ -408,6 +409,14 @@
     </table>
     <button type="button" class="btn small" id="addMsa" style="margin-top:10px">Add sector</button>
   </div></div>
+
+    <h3>Missed approach</h3>
+    <p class="hint">Each waypoint in order with its minimum altitude, including the final holding or clearance altitude.</p>
+    <table class="tbl-ma">
+      <thead><tr><th>Waypoint</th><th class="num">Min alt ft</th><th class="num">Cold corr.</th><th></th></tr></thead>
+      <tbody id="maRows"></tbody>
+    </table>
+    <button type="button" class="btn small" id="addMa" style="margin-top:10px">Add waypoint</button>
   </section>
 
   <section class="panel" aria-labelledby="h-res">
@@ -443,7 +452,7 @@
     <details class="howbox">
       <summary>How It Works</summary>
       <ul class="notes">
-        <li><b>Cold weather correction</b> (every fix, T fix, sector altitude and the MDA/DA): CAP GEN altitude correction chart, or TC Accurate / Simplified from AC 500-020. Height is measured above the aerodrome elevation (the altimeter setting source); it defaults to the TDZE. CAP GEN rounds an MDA/DA up to the next 10 ft and any other altitude up to the next 100 ft.</li>
+        <li><b>Cold weather correction</b> (every fix, T fix, sector altitude, missed approach altitude and the MDA/DA): CAP GEN altitude correction chart, or TC Accurate / Simplified from AC 500-020. Height is measured above the aerodrome elevation (the altimeter setting source); it defaults to the TDZE. CAP GEN rounds an MDA/DA up to the next 10 ft and any other altitude up to the next 100 ft.</li>
         <li><b>SCDA</b> (LNAV, LOC, LOC/BC, VOR, NDB; AC 700-028): a constant angle from 50 ft over the TDZE outward through every fix entered, as in the SCDA Calculator. The steepest segment sets the angle, so the path is at or above every fix. The top of descent is optional: when entered, it shows where the path reaches that altitude, measured from the nearest fix inbound of it. "Cross at" adds a 100 ft buffer to the path height at each step-down fix (not used in the calculation).</li>
         <li><b>T fix to IF</b>: the rate of descent needed on each leg, from the T fix through any fixes between, to be at each next fix at its altitude and at the IF at the IF altitude. Corrected altitudes are used when the temperature is entered.</li>
         <li><b>Glide slope intercept</b> (ILS, LPV, LNAV/VNAV): the IF altitude is held until the glide slope comes down to it, so it is always met from below, then the glide slope is followed to the DA. The intercept is where the glide slope, from the TCH over the threshold at the published angle, reaches the IF altitude. The FAF is crossed on the glide slope; its height there is shown with the chart altitude and, on a cold day, what the altimeter will read. The ILS glide slope and the LPV path are geometric and do not change with temperature, but the altimeter does: flown at the published altitude on a cold day the aircraft is lower and meets the glide path closer in. Flown at the corrected altitude it meets the path close to the published point.</li>
@@ -500,9 +509,10 @@ const blankApproach = () => ({
   appr: '', type: 'LNAV', tdze: '', mins: '', tod: '', gpa: '', tch: '', vtemp: '', aeroElev: '',
   fixes: [blankFix('FAF'), blankFix('IF')],
   t: [{ n: '', a: '', d: '', steps: [] }, { n: '', a: '', d: '', steps: [] }],
-  msa: [{ s: '', a: '' }, { s: '', a: '' }, { s: '', a: '' }, { s: '', a: '' }]
+  msa: [{ s: '', a: '' }, { s: '', a: '' }, { s: '', a: '' }, { s: '', a: '' }],
+  ma: [{ n: '', a: '' }, { n: '', a: '' }]
 });
-const APPR_KEYS = ['appr', 'type', 'tdze', 'mins', 'tod', 'gpa', 'tch', 'vtemp', 'aeroElev', 'fixes', 't', 'msa'];
+const APPR_KEYS = ['appr', 'type', 'tdze', 'mins', 'tod', 'gpa', 'tch', 'vtemp', 'aeroElev', 'fixes', 't', 'msa', 'ma'];
 let state = Object.assign(blankApproach(), { temp: '', tU: 'C', method: 'capgen', thr: 'isa', use: 'corr' });
 try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && Array.isArray(s.fixes)) state = Object.assign(state, s); } catch (e) {}
 function normalise(s) {
@@ -516,6 +526,7 @@ function normalise(s) {
   const pt = x => ({ n: String(x.n || ''), a: String(x.a == null ? '' : x.a), d: String(x.d == null ? '' : x.d) });
   s.t = [0, 1].map(i => { const x = (s.t || [])[i] || {}; return Object.assign(pt(x), { steps: (x.steps || []).map(pt) }); });
   s.msa = (s.msa || []).map(m => ({ s: String(m.s || ''), a: String(m.a == null ? '' : m.a) }));
+  s.ma = (s.ma || [{ n: '', a: '' }, { n: '', a: '' }]).map(m => ({ n: String(m.n || ''), a: String(m.a == null ? '' : m.a) }));
   ['appr', 'tdze', 'mins', 'tod', 'gpa', 'tch', 'vtemp', 'aeroElev', 'temp'].forEach(k => { s[k] = String(s[k] == null ? '' : s[k]); });
   return s;
 }
@@ -745,10 +756,25 @@ function buildMsa() {
   });
   $('addMsa').hidden = state.msa.length >= 8;
 }
+const maBody = $('maRows');
+function buildMa() {
+  maBody.innerHTML = '';
+  state.ma.forEach((m, i) => {
+    const tr = document.createElement('tr');
+    tr.innerHTML =
+      '<td class="wide" data-l="Waypoint"><input class="in txt" data-k="n" autocomplete="off" placeholder="e.g. YKA or hold" aria-label="Missed approach waypoint"></td>' +
+      '<td class="num" data-l="Min alt ft"><input class="in al" data-k="a" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="Minimum altitude, feet"></td>' +
+      '<td class="num" data-l="Cold corr."><span class="out" data-o="cor">—</span></td>' +
+      '<td class="del"><button type="button" class="x" aria-label="Remove waypoint">×</button></td>';
+    ['n', 'a'].forEach(k => { const e = tr.querySelector('[data-k="' + k + '"]'); e.value = m[k]; e.addEventListener('input', () => { m[k] = e.value; changed(); }); });
+    tr.querySelector('.x').addEventListener('click', () => { state.ma.splice(i, 1); buildMa(); changed(); });
+    maBody.appendChild(tr);
+  });
+}
 const TOP = ['appr', 'tdze', 'mins', 'tod', 'gpa', 'tch', 'vtemp', 'aeroElev', 'temp'];
 function loadAll() {
   TOP.forEach(k => { $(k).value = state[k]; });
-  buildFixes(); buildT(); buildMsa(); syncSegs();
+  buildFixes(); buildT(); buildMsa(); buildMa(); syncSegs();
 }
 function syncSegs() {
   document.querySelectorAll('[data-seg]').forEach(g => g.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(state[g.dataset.seg] === b.dataset.v))));
@@ -769,6 +795,7 @@ $('signBtn').addEventListener('click', () => {
   $('temp').value = v; state.temp = v; changed();
 });
 $('addFix').addEventListener('click', () => { state.fixes.push(blankFix('')); buildFixes(); changed(); const ins = fixBody.querySelectorAll('[data-k="n"]'); ins[ins.length - 1].focus(); });
+$('addMa').addEventListener('click', () => { state.ma.push({ n: '', a: '' }); buildMa(); changed(); const ins = maBody.querySelectorAll('[data-k="n"]'); ins[ins.length - 1].focus(); });
 $('addMsa').addEventListener('click', () => { state.msa.push({ s: '', a: '' }); buildMsa(); changed(); });
 
 // ======================= calculation =======================
@@ -844,12 +871,15 @@ function update() {
   const ms = state.msa.map(m => ({ s: m.s.trim(), a: num(m.a) }));
   const msCor = ms.map(m => cor(m.a, false));
   Array.from(msaBody.children).forEach((tr, i) => { tr.querySelector('[data-o="cor"]').innerHTML = corHtml(msCor[i], ms[i].a); });
+  const ma = state.ma.map(m => ({ n: m.n.trim(), a: num(m.a) }));
+  const maCor = ma.map(m => cor(m.a, false));
+  Array.from(maBody.children).forEach((tr, i) => { tr.querySelector('[data-o="cor"]').innerHTML = corHtml(maCor[i], ma[i].a); });
 
   // ---- minimums
   const minsCor = cor(pubMins, true);
   if (Number.isFinite(pubMins)) set('r-mins', minsCor && Number.isFinite(minsCor.fin) ? fmtInt(minsCor.fin) + ' <small>ft' + (minsCor.add ? ' (+' + fmtInt(minsCor.add) + ')' : '') + '</small>' : fmtInt(pubMins) + ' <small>ft</small>');
 
-  const R = { T: T, isNP: isNP, tdze: tdze, aero: aero, cx: cx, fx: fx, fixCor: fixCor, dist: dist, fafIdx: fafIdx, label: label, tf: tf, tCor: tCor, tStepCor: tStepCor, ms: ms, msCor: msCor, pubMins: pubMins, minsCor: minsCor, warns: warns };
+  const R = { T: T, isNP: isNP, tdze: tdze, aero: aero, cx: cx, fx: fx, fixCor: fixCor, dist: dist, fafIdx: fafIdx, label: label, tf: tf, tCor: tCor, tStepCor: tStepCor, ms: ms, msCor: msCor, ma: ma, maCor: maCor, pubMins: pubMins, minsCor: minsCor, warns: warns };
   $('rates').innerHTML = '';
   $('np-backlbl').textContent = 'Back from nearest fix';
   ['np-ang', 'np-grad', 'np-ratio', 'np-tod', 'np-back', 'np-mda', 'gp-alt', 'gp-pub', 'gp-cor', 'gp-unc', 'gp-faf', 'gp-vnav'].forEach(id => set(id, '—'));
@@ -1229,6 +1259,8 @@ function buildReport() {
   if (tl.length) { L.push(''); L.push('T FIXES'); tl.forEach(x => L.push(x)); }
   const sl = R.ms.map((m, i) => Number.isFinite(m.a) ? '  ' + (m.s || 'Sector ' + (i + 1)) + ': ' + fmtInt(m.a) + ' ft, today ' + cv(R.msCor[i], m.a) + ' ft' : '').filter(Boolean);
   if (sl.length) { L.push(''); L.push('SECTOR ALTITUDES'); sl.forEach(x => L.push(x)); }
+  const ml = R.ma.map((m, i) => Number.isFinite(m.a) ? '  ' + (i + 1) + '. ' + (m.n || 'Waypoint') + ': ' + fmtInt(m.a) + ' ft, today ' + cv(R.maCor[i], m.a) + ' ft' : '').filter(Boolean);
+  if (ml.length) { L.push(''); L.push('MISSED APPROACH'); ml.forEach(x => L.push(x)); }
   L.push('');
   if (R.isNP) {
     L.push('SCDA (' + (R.useCorr ? 'corrected' : 'published') + ' altitudes)');
@@ -1544,7 +1576,7 @@ loadAll(); update();
 <script>
 (function () {
   var el = document.getElementById('offlineStatus');
-  var CACHE = 'appcalc-v9', NEED = 6, done = false;
+  var CACHE = 'appcalc-v10', NEED = 6, done = false;
   function set(cls, txt) { el.className = 'pill ' + cls; el.textContent = txt; }
   function fail(txt) { if (!done) set('off', txt); }
   if (!('serviceWorker' in navigator)) { set('off', 'This view cannot save the app. Open the site in Safari and add it from there.'); return; }

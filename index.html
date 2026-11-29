@@ -330,6 +330,10 @@
           <label class="lbl" for="tod">Top of descent</label>
           <div class="inwrap"><input class="in" id="tod" inputmode="decimal" autocomplete="off" placeholder="optional"><span class="unit">ft</span></div>
         </div>
+        <div class="field circ-only">
+          <label class="lbl" for="lvl">Level at MDA by</label>
+          <div class="inwrap"><input class="in" id="lvl" inputmode="decimal" autocomplete="off" placeholder="2.0"><span class="unit">NM</span></div>
+        </div>
         <div class="field path-only">
           <label class="lbl" for="gpa">Glide path angle</label>
           <div class="inwrap"><input class="in" id="gpa" inputmode="decimal" autocomplete="off" placeholder="3.00"><span class="unit">°</span></div>
@@ -433,6 +437,12 @@
         <div class="tile"><dt id="np-backlbl">Back from nearest fix</dt><dd id="np-back">—</dd></div>
       </dl>
     </div>
+    <div id="resCirc" hidden>
+      <dl class="tiles">
+        <div class="tile key"><dt>MDA to fly</dt><dd id="c-mda">—</dd></div>
+        <div class="tile"><dt>Level at the MDA</dt><dd id="c-lvl">—</dd></div>
+      </dl>
+    </div>
     <div id="resGP" hidden>
       <dl class="tiles">
         <div class="tile"><dt>Intercept altitude</dt><dd id="gp-alt">—</dd></div>
@@ -447,7 +457,7 @@
       <h3><span id="tDescTitle">T fix to IF descent</span> <small style="text-transform:none;letter-spacing:0">(ft/min at ground speed)</small></h3>
       <div id="tDesc"></div>
     </div>
-    <h3>Rate of descent <span id="rateWhat">on the SCDA</span> <small style="text-transform:none;letter-spacing:0">(ft/min at ground speed)</small></h3>
+    <h3 id="ratesHead">Rate of descent <span id="rateWhat">on the SCDA</span> <small style="text-transform:none;letter-spacing:0">(ft/min at ground speed)</small></h3>
     <div class="rates" id="rates"></div>
     <div class="diagram" id="diagram" hidden></div>
     <div class="warn" id="warn" aria-live="polite"></div>
@@ -456,6 +466,7 @@
       <ul class="notes">
         <li><b>Cold weather correction</b> (every fix, T fix, sector altitude, missed approach altitude and the MDA/DA): CAP GEN altitude correction chart, or TC Accurate / Simplified from AC 500-020. Height is measured above the aerodrome elevation (the altimeter setting source); it defaults to the TDZE. CAP GEN rounds an MDA/DA up to the next 10 ft and any other altitude up to the next 100 ft.</li>
         <li><b>SCDA</b> (LNAV, LOC, VOR, NDB and, for now, Circling; AC 700-028): a constant angle from 50 ft over the TDZE outward through every fix entered, as in the SCDA Calculator. The steepest segment sets the angle, so the path is at or above every fix. The top of descent is optional: when entered, it shows where the path reaches that altitude, measured from the nearest fix inbound of it. "Cross at" adds a 100 ft buffer to the path height at each step-down fix (not used in the calculation).</li>
+        <li><b>Circling</b>: one constant descent from each IAF (or the outermost fix) to the MDA, staying at or above every fix on the way and reaching the MDA at the level-off distance from the threshold (2 NM unless entered), then level at the MDA until visual. The MDA is cold corrected.</li>
         <li><b>LPV</b>: the vertical guidance comes alive at the fix before the FAF. The descent is worked out to that fix, from the IF and from each IAF, and its altitude is held until the glide path is met.</li>
         <li><b>T fix to IF</b>: one constant rate of descent from the IAF to the IF altitude at the IF. It is steep enough to stay at or above every fix between; if that means starting down after the IAF, it says how far to hold the IAF altitude first. The crossing altitude at each fix between is shown. Corrected altitudes are used when the temperature is entered.</li>
         <li><b>Glide slope intercept</b> (ILS, LPV, LNAV/VNAV): the IF altitude is held until the glide slope comes down to it, so it is always met from below, then the glide slope is followed to the DA. The intercept is where the glide slope, from the TCH over the threshold at the published angle, reaches the IF altitude. The FAF is crossed on the glide slope; its height there is shown with the chart altitude and, on a cold day, what the altimeter will read. The ILS glide slope and the LPV path are geometric and do not change with temperature, but the altimeter does: flown at the published altitude on a cold day the aircraft is lower and meets the glide path closer in. Flown at the corrected altitude it meets the path close to the published point.</li>
@@ -496,7 +507,7 @@ const TYPES = {
   LNAVVNAV: { name: 'LNAV/VNAV', path: 'baro', mins: 'DA' },
   LNAV: { name: 'LNAV', path: '', mins: 'MDA' },
   LOC: { name: 'LOC', path: '', mins: 'MDA' },
-  CIRCLING: { name: 'Circling', path: '', mins: 'MDA' },
+  CIRCLING: { name: 'Circling', path: 'circ', mins: 'MDA' },
   VOR: { name: 'VOR', path: '', mins: 'MDA' },
   NDB: { name: 'NDB', path: '', mins: 'MDA' }
 };
@@ -509,13 +520,13 @@ const SPEEDS = [70, 90, 110, 130, 150];
 const KEY = 'approachCalc.v1';
 const blankFix = role => ({ n: '', r: role || '', a: '', d: '' });
 const blankApproach = () => ({
-  appr: '', type: 'LNAV', tdze: '', mins: '', tod: '', gpa: '', tch: '', vtemp: '', aeroElev: '',
+  appr: '', type: 'LNAV', tdze: '', mins: '', tod: '', lvl: '', gpa: '', tch: '', vtemp: '', aeroElev: '',
   fixes: [blankFix('FAF'), blankFix('IF')],
   t: [{ n: '', a: '', d: '', steps: [] }, { n: '', a: '', d: '', steps: [] }],
   msa: [{ s: '', a: '' }, { s: '', a: '' }, { s: '', a: '' }, { s: '', a: '' }],
   ma: [{ n: '', a: '' }, { n: '', a: '' }]
 });
-const APPR_KEYS = ['appr', 'type', 'tdze', 'mins', 'tod', 'gpa', 'tch', 'vtemp', 'aeroElev', 'fixes', 't', 'msa', 'ma'];
+const APPR_KEYS = ['appr', 'type', 'tdze', 'mins', 'tod', 'lvl', 'gpa', 'tch', 'vtemp', 'aeroElev', 'fixes', 't', 'msa', 'ma'];
 let state = Object.assign(blankApproach(), { temp: '', tU: 'C', method: 'capgen', thr: 'isa', use: 'corr' });
 try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && Array.isArray(s.fixes)) state = Object.assign(state, s); } catch (e) {}
 function normalise(s) {
@@ -531,7 +542,7 @@ function normalise(s) {
   s.t = [0, 1].map(i => { const x = (s.t || [])[i] || {}; return Object.assign(pt(x), { steps: (x.steps || []).map(pt) }); });
   s.msa = (s.msa || []).map(m => ({ s: String(m.s || ''), a: String(m.a == null ? '' : m.a) }));
   s.ma = (s.ma || [{ n: '', a: '' }, { n: '', a: '' }]).map(m => ({ n: String(m.n || ''), a: String(m.a == null ? '' : m.a) }));
-  ['appr', 'tdze', 'mins', 'tod', 'gpa', 'tch', 'vtemp', 'aeroElev', 'temp'].forEach(k => { s[k] = String(s[k] == null ? '' : s[k]); });
+  ['appr', 'tdze', 'mins', 'tod', 'lvl', 'gpa', 'tch', 'vtemp', 'aeroElev', 'temp'].forEach(k => { s[k] = String(s[k] == null ? '' : s[k]); });
   return s;
 }
 normalise(state);
@@ -775,7 +786,7 @@ function buildMa() {
     maBody.appendChild(tr);
   });
 }
-const TOP = ['appr', 'tdze', 'mins', 'tod', 'gpa', 'tch', 'vtemp', 'aeroElev', 'temp'];
+const TOP = ['appr', 'tdze', 'mins', 'tod', 'lvl', 'gpa', 'tch', 'vtemp', 'aeroElev', 'temp'];
 function loadAll() {
   TOP.forEach(k => { $(k).value = state[k]; });
   buildFixes(); buildT(); buildMsa(); buildMa(); syncSegs();
@@ -816,13 +827,16 @@ function update() {
   const pubMins = num(state.mins);
 
   // labels that follow the type
-  document.querySelectorAll('.path-only').forEach(e => e.hidden = isNP);
+  const isCirc = T.path === 'circ';
+  document.querySelectorAll('.path-only').forEach(e => e.hidden = isNP || isCirc);
+  document.querySelectorAll('.circ-only').forEach(e => e.hidden = !isCirc);
   document.querySelectorAll('.vnav-only').forEach(e => e.hidden = T.path !== 'baro');
   document.querySelectorAll('.np-only, .np-col').forEach(e => e.hidden = !isNP);
   $('l-mins').textContent = T.mins; $('r-minslbl').textContent = T.mins + ' today';
   $('mins').placeholder = T.mins === 'DA' ? 'e.g. 1333' : 'e.g. 1500';
-  $('resTitle').textContent = isNP ? 'SCDA' : (T.path === 'baro' ? 'Glide path (baro-VNAV)' : 'Glide path intercept');
-  $('resNP').hidden = !isNP; $('resGP').hidden = isNP;
+  $('resTitle').textContent = isNP ? 'SCDA' : isCirc ? 'Circling' : (T.path === 'baro' ? 'Glide path (baro-VNAV)' : 'Glide path intercept');
+  $('resNP').hidden = !isNP; $('resGP').hidden = isNP || isCirc; $('resCirc').hidden = !isCirc;
+  $('ratesHead').hidden = $('rates').hidden = isCirc;
   $('thrField').hidden = state.method === 'capgen';
   const tag = $('apprTag'); tag.textContent = (state.appr || '').trim() ? state.appr.trim() + ' · ' + T.name : T.name; tag.hidden = false;
 
@@ -886,11 +900,22 @@ function update() {
   const R = { T: T, isNP: isNP, tdze: tdze, aero: aero, cx: cx, fx: fx, fixCor: fixCor, dist: dist, fafIdx: fafIdx, label: label, tf: tf, tCor: tCor, tStepCor: tStepCor, ms: ms, msCor: msCor, ma: ma, maCor: maCor, pubMins: pubMins, minsCor: minsCor, warns: warns };
   $('rates').innerHTML = '';
   $('np-backlbl').textContent = 'Back from nearest fix';
-  ['np-ang', 'np-grad', 'np-ratio', 'np-tod', 'np-back', 'np-mda', 'gp-alt', 'gp-pub', 'gp-cor', 'gp-unc', 'gp-faf', 'gp-vnav'].forEach(id => set(id, '—'));
+  ['c-mda', 'c-lvl', 'np-ang', 'np-grad', 'np-ratio', 'np-tod', 'np-back', 'np-mda', 'gp-alt', 'gp-pub', 'gp-cor', 'gp-unc', 'gp-faf', 'gp-vnav'].forEach(id => set(id, '—'));
   $('gp-faflbl').textContent = 'On glide slope at the FAF';
   let grad = NaN;
 
   if (!Number.isFinite(tdze)) warns.push('Enter the TDZE.');
+  else if (isCirc) {
+    // Circling: one constant descent to the MDA, level by a set distance from the field, then hold the MDA until visual
+    const lvlIn = num(state.lvl), lvl = Number.isFinite(lvlIn) && lvlIn >= 0 ? lvlIn : 2;
+    const mFly = (cx && minsCor && Number.isFinite(minsCor.fin)) ? minsCor.fin : pubMins;
+    R.circ = { lvl: lvl, mFly: mFly };
+    if (Number.isFinite(mFly)) set('c-mda', fmtInt(mFly) + ' <small>ft</small>' + (cx && minsCor && minsCor.add ? '<span class="sub2">published ' + fmtInt(pubMins) + ' ft</span>' : ''));
+    else warns.push('Enter the MDA.');
+    set('c-lvl', fmtNM(lvl) + ' <small>NM from thr</small><span class="sub2">then hold the MDA until visual</span>');
+    // a fix inside the level-off point must not be above the MDA
+    fx.forEach((f, i) => { if (Number.isFinite(f.a) && Number.isFinite(dist[i]) && dist[i] <= lvl + 1e-9 && Number.isFinite(pubMins) && f.a > pubMins) warns.push(label(i) + ' (' + fmtInt(f.a) + ' ft) is inside ' + fmtNM(lvl) + ' NM but above the MDA. Level off farther out.'); });
+  }
   else if (isNP) {
     // ---- SCDA (as in the SCDA Calculator): a constant angle from 50 ft over the TDZE out through every fix entered.
     // The top of descent is its own altitude, entered by the pilot; it is not the FAF.
@@ -1000,17 +1025,27 @@ function update() {
   const ifI = fx.findIndex(f => f.r === 'IF');
   const tUse = !!cx && (!isNP || state.use === 'corr');
   const tgI = (R.gp && R.gp.vgIdx >= 0) ? R.gp.vgIdx : ifI;
-  R.tdesc = []; R.tgName = tgI >= 0 ? label(tgI) : ''; R.tgLpv = tgI !== ifI;
+  R.tdesc = []; R.tgName = tgI >= 0 ? label(tgI) : ''; R.tgLpv = !isCirc && tgI !== ifI;
   const tBox = [];
   const okC = r => r && Number.isFinite(r.fin);
   // the fixes from the IF in to the target, each with its distance to the next one inward
   const via = [];
-  if (ifI >= 0) for (let k = ifI; k > tgI; k--) via.push({ n: label(k), a: fx[k].a, d: fx[k].d, c: fixCor[k], fix: true });
+  // the end of the descent: the IF, the LPV guidance fix, or (circling) the MDA at the level-off point
+  let tgt = tgI >= 0 ? { n: label(tgI), a: fx[tgI].a, c: fixCor[tgI] } : null;
+  if (isCirc && !R.circ) tgt = null;
+  else if (isCirc) {
+    const lvl = R.circ.lvl;
+    tgt = Number.isFinite(pubMins) ? { n: 'MDA at ' + fmtNM(lvl) + ' NM', a: pubMins, c: minsCor } : null;
+    // fixes outside the level-off point, from the outermost (the IF) in
+    const outer = fx.map((f, k) => k).filter(k => Number.isFinite(dist[k]) && dist[k] > lvl + 1e-9 && (ifI < 0 || k <= ifI)).sort((a, b) => dist[b] - dist[a]);
+    outer.forEach((k, j) => { const nxt = outer[j + 1]; via.push({ n: label(k), a: fx[k].a, d: nxt === undefined ? dist[k] - lvl : dist[k] - dist[nxt], c: fixCor[k], fix: true }); });
+    R.circ.via = outer;
+  } else if (ifI >= 0) for (let k = ifI; k > tgI; k--) via.push({ n: label(k), a: fx[k].a, d: fx[k].d, c: fixCor[k], fix: true });
   function descentRow(title0, legPts) {
-    const useC = tUse && okC(fixCor[tgI]) && legPts.every(q => !Number.isFinite(q.a) || okC(q.c));
+    const useC = tUse && okC(tgt.c) && legPts.every(q => !Number.isFinite(q.a) || okC(q.c));
     const alt = q => useC && okC(q.c) ? q.c.fin : q.a;
-    const lo = useC ? fixCor[tgI].fin : fx[tgI].a;
-    const names = legPts.map(q => q.n).concat([label(tgI)]);
+    const lo = useC ? tgt.c.fin : tgt.a;
+    const names = legPts.map(q => q.n).concat([tgt.n]);
     const title = '<b>' + title0 + names.map(esc).join(' → ') + '</b>' + (useC ? ' <small class="hint">corrected</small>' : '');
     const span = SPEEDS.length;
     if (legPts.some(q => !(q.d > 0))) { tBox.push('<tr class="tfirst"><td class="wide" data-l="Leg">' + title + '</td><td class="tnote" colspan="' + span + '">enter the distances</td></tr>'); return; }
@@ -1026,17 +1061,18 @@ function update() {
     tBox.push('<tr class="tfirst"><td class="wide" data-l="Leg">' + title + (notes.length ? '<span class="tsub">' + notes.map(esc).join(' · ') + '</span>' : '') + '</td>' +
       SPEEDS.map(k => '<td class="num" data-l="' + k + ' kt"><span class="out">' + fmtInt(rateFpm(cd.g, k)) + '</span></td>').join('') + '</tr>');
   }
-  if (tgI >= 0 && Number.isFinite(fx[tgI].a)) {
-    // on an LPV, from the IF itself to the guidance fix
-    if (R.tgLpv && via.length) descentRow('IF · ', via);
+  if (tgt && Number.isFinite(tgt.a) && (!isCirc || via.length || tf.some(t => Number.isFinite(t.a)))) {
+    // on an LPV, from the IF itself to the guidance fix; circling, from the outermost fix to the MDA
+    if ((R.tgLpv || isCirc) && via.length) descentRow(isCirc && R.circ.via[0] !== ifI ? '' : 'IF · ', via);
     tf.forEach((t, i) => {
       if (!Number.isFinite(t.a)) return;
       const side = i ? 'Right' : 'Left';
       const legPts = [{ n: t.n || 'IAF', a: t.a, d: t.d, c: tCor[i] }].concat(t.steps.map((x, j) => ({ n: x.n || 'Fix ' + (j + 1), a: x.a, d: x.d, c: tStepCor[i][j] })), via);
       descentRow(side + ' · ', legPts);
     });
-  } else if (tf.some(t => Number.isFinite(t.a))) warns.push('Mark the IF and enter its altitude to work out the descent from the T fixes.');
-  $('tDescTitle').textContent = R.tgLpv ? 'Descent to ' + R.tgName + ' (LPV guidance)' : 'T fix to IF descent';
+  } else if (!isCirc && tf.some(t => Number.isFinite(t.a))) warns.push('Mark the IF and enter its altitude to work out the descent from the T fixes.');
+  $('tDescTitle').textContent = isCirc ? 'Descent to the MDA' : R.tgLpv ? 'Descent to ' + R.tgName + ' (LPV guidance)' : 'T fix to IF descent';
+  R.tgTitle = $('tDescTitle').textContent;
   $('tDesc').innerHTML = tBox.length ? '<table class="ttable"><thead><tr><th>Leg</th>' + SPEEDS.map(k => '<th class="num">' + k + ' kt</th>').join('') + '</tr></thead><tbody>' + tBox.join('') + '</tbody></table>' : ''; $('tDescBox').hidden = !tBox.length;
   $('rateWhat').textContent = isNP ? 'on the SCDA' : 'on the glide path';
   if (Number.isFinite(grad) && grad > 0) $('rates').innerHTML = SPEEDS.map(s => '<div class="rate"><span class="gs">' + s + ' KT</span><span class="fpm">' + fmtInt(rateFpm(grad, s)) + '</span></div>').join('');
@@ -1200,7 +1236,7 @@ function drawDiagram(R) {
   tChains.forEach(c => tPts.push(...c));
   pts.push(...tPts);
   if (!Number.isFinite(R.tdze) || !pts.length) { el.hidden = true; return; }
-  const W = 800, H = 370, L = 62, Rm = 22, T = 34, B = (R.isNP ? 40 : 86), pw = W - L - Rm, ph = H - T - B;
+  const W = 800, H = 370, L = 62, Rm = 22, T = 34, B = (R.isNP ? 40 : R.circ ? 56 : 86), pw = W - L - Rm, ph = H - T - B;
   const ds = pts.map(p => p.d);
   const gp = R.gp || {};
   [gp.dPub, gp.dCor, gp.dUnc].forEach(d => { if (Number.isFinite(d)) ds.push(d); });
@@ -1220,8 +1256,8 @@ function drawDiagram(R) {
   s += '<line x1="' + (L - 30) + '" y1="' + Y(R.tdze) + '" x2="' + L + '" y2="' + Y(R.tdze) + '" stroke="var(--ink)" stroke-width="6"/>';
   s += '<text x="' + (L + 4) + '" y="' + (Y(R.tdze) + 13) + '" class="t-muted">TDZE ' + f(R.tdze) + '</text>';
   // minimums line
-  const mAlt = R.minsCor && Number.isFinite(R.minsCor.fin) ? R.minsCor.fin : R.pubMins;
-  if (Number.isFinite(mAlt)) s += '<line x1="' + L + '" y1="' + Y(mAlt) + '" x2="' + (L + pw) + '" y2="' + Y(mAlt) + '" class="mdaline"/><text x="' + (L + pw - 4) + '" y="' + (Y(mAlt) - 6) + '" text-anchor="end" class="t-mda">' + R.T.mins + ' ' + f(mAlt) + '</text>';
+  const mAlt = R.circ ? R.pubMins : (R.minsCor && Number.isFinite(R.minsCor.fin) ? R.minsCor.fin : R.pubMins);
+  if (Number.isFinite(mAlt)) s += '<line x1="' + L + '" y1="' + Y(mAlt) + '" x2="' + (L + pw) + '" y2="' + Y(mAlt) + '" class="mdaline"/><text x="' + (L + pw - 4) + '" y="' + (Y(mAlt) - 6) + '" text-anchor="end" class="t-mda">' + R.T.mins + ' ' + f(mAlt) + (R.circ && R.minsCor && R.minsCor.add ? ' (today ' + f(R.minsCor.fin) + ')' : '') + '</text>';
   // path
   if (R.isNP && R.np && !R.np.bad) {
     const np = R.np, d1 = Number.isFinite(np.todDist) ? np.todDist : np.toThr[R.npLast];
@@ -1232,6 +1268,24 @@ function drawDiagram(R) {
     s += '<path d="' + p + '" fill="none" stroke="var(--ink)" stroke-width="3"/>';
     s += '<text x="' + (X(d1 / 2) + 6) + '" y="' + (Y(np.end + np.grad * d1 / 2) + 22) + '" class="t-lab">' + fmtDec(np.angle, 2) + '°</text>';
     if (Number.isFinite(np.todDist)) s += '<circle cx="' + X(d1) + '" cy="' + Y(a1) + '" r="5" fill="var(--label)"/><text x="' + X(d1) + '" y="' + (Y(a1) - 26) + '" text-anchor="middle" class="t-lab">Descend ' + fmtNM(d1) + '</text>';
+  } else if (R.circ) {
+    // circling: one constant descent from each IAF (or the outermost fix) to the MDA at the level-off point, then level
+    const ifI2 = R.fx.findIndex(f => f.r === 'IF');
+    const viaP = pts.filter(p => !p.t && R.circ.via && R.circ.via.indexOf(p.i) >= 0).sort((a, b) => b.d - a.d);
+    const mPub = R.pubMins, lv = R.circ.lvl;
+    if (Number.isFinite(mPub)) {
+      const starts = tChains.length ? tChains.map(tc => tc.concat(viaP)) : (viaP.length ? [viaP] : []);
+      starts.forEach(seq => {
+        const st = seq[0];
+        let d = 'M' + X(st.d) + ' ' + Y(st.a);
+        const cd = constDescent(seq.map(q => ({ a: q.noAlt ? NaN : q.a, x: q.d - lv })), mPub);
+        if (cd && !cd.level && cd.hold > 0.05) d += ' L' + X(lv + cd.tod) + ' ' + Y(st.a);
+        d += ' L' + X(lv) + ' ' + Y(mPub) + ' L' + X(0) + ' ' + Y(mPub);
+        s += '<path d="' + d + '" fill="none" stroke="var(--ink)" stroke-width="3" stroke-linejoin="round"/>';
+      });
+      s += '<circle cx="' + X(lv) + '" cy="' + Y(mPub) + '" r="5.5" style="fill:var(--label)"/><text x="' + X(lv) + '" y="' + (T + ph + 38) + '" text-anchor="middle" class="t-lab">Level ' + fmtNM(lv) + '</text>';
+      s += '<line x1="' + X(lv) + '" y1="' + Y(mPub) + '" x2="' + X(lv) + '" y2="' + (T + ph) + '" style="stroke:var(--label)" stroke-dasharray="2 4"/>';
+    }
   } else if (!R.isNP && gp.grad) {
     const dEnd = xMax;
     // glide path (thin) and the profile flown: T fix → IF, level at the intercept altitude, then down the glide path
@@ -1301,7 +1355,7 @@ function buildReport() {
   L.push('Date: ' + now.getFullYear() + '-' + d2(now.getMonth() + 1) + '-' + d2(now.getDate()) + ' ' + d2(now.getHours()) + ':' + d2(now.getMinutes()));
   L.push('');
   L.push('TDZE ' + (state.tdze || '-') + ' ft   Aerodrome ' + (state.aeroElev || state.tdze || '-') + ' ft   ' + R.T.mins + ' ' + (state.mins || '-') + ' ft' + (R.isNP && state.tod ? '   TOD ' + state.tod + ' ft' : ''));
-  if (!R.isNP) L.push('Glide path ' + fmtDec(R.gp.gpa, 2) + ' deg   TCH ' + R.gp.tch + ' ft' + (R.T.path === 'baro' && state.vtemp ? '   Baro-VNAV limit ' + state.vtemp + ' C' : ''));
+  if (R.gp) L.push('Glide path ' + fmtDec(R.gp.gpa, 2) + ' deg   TCH ' + R.gp.tch + ' ft' + (R.T.path === 'baro' && state.vtemp ? '   Baro-VNAV limit ' + state.vtemp + ' C' : ''));
   L.push('Temperature ' + (state.temp ? state.temp + ' ' + state.tU : '-') + '   Method ' + { capgen: 'CAP GEN', accurate: 'TC Accurate', simplified: 'TC Simplified' }[state.method] + '   ISA ' + txt('r-isa') + '   Deviation ' + txt('r-dev'));
   L.push(R.T.mins + ' today: ' + txt('r-mins'));
   L.push('');
@@ -1322,7 +1376,10 @@ function buildReport() {
   const ml = R.ma.map((m, i) => Number.isFinite(m.a) ? '  ' + (i + 1) + '. ' + (m.n || 'Waypoint') + ': ' + fmtInt(m.a) + ' ft, today ' + cv(R.maCor[i], m.a) + ' ft' : '').filter(Boolean);
   if (ml.length) { L.push(''); L.push('MISSED APPROACH'); ml.forEach(x => L.push(x)); }
   L.push('');
-  if (R.isNP) {
+  if (R.circ) {
+    L.push('CIRCLING');
+    L.push('  MDA to fly ' + txt('c-mda') + '   Level at the MDA ' + txt('c-lvl'));
+  } else if (R.isNP) {
     L.push('SCDA (' + (R.useCorr ? 'corrected' : 'published') + ' altitudes)');
     L.push('  Angle ' + txt('np-ang') + '   Gradient ' + txt('np-grad') + '   Ratio ' + txt('np-ratio'));
     L.push('  MDA crossing ' + txt('np-mda') + '   Top of descent ' + txt('np-tod') + '   ' + txt('np-backlbl') + ' ' + txt('np-back'));
@@ -1335,7 +1392,7 @@ function buildReport() {
     else L.push('  Baro-VNAV path today: ' + txt('gp-vnav'));
   }
   if (R.tdesc.length) {
-    L.push(''); L.push(R.tgLpv ? 'DESCENT TO ' + R.tgName.toUpperCase() + ' (LPV GUIDANCE)' : 'T FIX TO IF DESCENT');
+    L.push(''); L.push(R.tgTitle.toUpperCase());
     R.tdesc.forEach(t => {
       L.push('  ' + t.side + ' ' + t.names.join(' to ') + (t.cor ? ' (corrected)' : '') + ': ' + (t.level ? 'level' : SPEEDS.map(k => k + ' kt ' + fmtInt(rateFpm(t.g, k))).join(', ') + ' ft/min'));
       (t.notes || []).forEach(x => L.push('    ' + x));
@@ -1637,7 +1694,7 @@ loadAll(); update();
 <script>
 (function () {
   var el = document.getElementById('offlineStatus');
-  var CACHE = 'appcalc-v16', NEED = 6, done = false;
+  var CACHE = 'appcalc-v17', NEED = 6, done = false;
   function set(cls, txt) { el.className = 'pill ' + cls; el.textContent = txt; }
   function fail(txt) { if (!done) set('off', txt); }
   if (!('serviceWorker' in navigator)) { set('off', 'This view cannot save the app. Open the site in Safari and add it from there.'); return; }

@@ -366,7 +366,7 @@
 
   <section class="panel" aria-labelledby="h-fix">
     <h2 id="h-fix">Fixes</h2>
-    <p class="hint">From the runway outward. Each distance is from the fix before it; the first is from the threshold. Mark the FAF: ILS, LPV and LNAV/VNAV use it for the glide path intercept.</p>
+    <p class="hint">From the runway outward. Each distance is from the fix before it; the first is from the threshold. Mark the FAF and the IF: the T fixes descend to the IF, and the IF altitude is held to the glide path intercept.</p>
     <table class="tbl-fix">
       <colgroup><col class="c-name"><col class="c-role"><col><col><col><col class="np-col"><col class="c-x"></colgroup>
       <thead><tr><th>Fix</th><th>Role</th><th class="num">Published ft</th><th class="num">Dist NM</th><th class="num">Cold corr.</th><th class="num np-col">Cross at</th><th></th></tr></thead>
@@ -412,7 +412,11 @@
         <div class="tile vnav-only"><dt>Baro-VNAV path today</dt><dd id="gp-vnav">—</dd></div>
       </dl>
     </div>
-    <h3>Rate of descent <small style="text-transform:none;letter-spacing:0">(ft/min at ground speed)</small></h3>
+    <div id="tDescBox" hidden>
+      <h3>T fix to IF descent</h3>
+      <div class="tiles" id="tDesc"></div>
+    </div>
+    <h3>Rate of descent <span id="rateWhat">on the SCDA</span> <small style="text-transform:none;letter-spacing:0">(ft/min at ground speed)</small></h3>
     <div class="rates" id="rates"></div>
     <div class="diagram" id="diagram" hidden></div>
     <div class="warn" id="warn" aria-live="polite"></div>
@@ -421,7 +425,8 @@
       <ul class="notes">
         <li><b>Cold weather correction</b> (every fix, T fix, sector altitude and the MDA/DA): CAP GEN altitude correction chart, or TC Accurate / Simplified from AC 500-020. Height is measured above the aerodrome elevation (the altimeter setting source); it defaults to the TDZE. CAP GEN rounds an MDA/DA up to the next 10 ft and any other altitude up to the next 100 ft.</li>
         <li><b>SCDA</b> (LNAV, LOC, LOC/BC, VOR, NDB; AC 700-028): a constant angle from 50 ft over the TDZE outward through every fix entered, as in the SCDA Calculator. The steepest segment sets the angle, so the path is at or above every fix. The top of descent is optional: when entered, it shows where the path reaches that altitude, measured from the nearest fix inbound of it. "Cross at" adds a 100 ft buffer to the path height at each step-down fix (not used in the calculation).</li>
-        <li><b>Glide path intercept</b> (ILS, LPV, LNAV/VNAV): distance from the threshold where the glide path, from the TCH at the threshold at the published angle, reaches the intercept altitude (the FAF altitude). The ILS glide slope and the LPV path are geometric and do not change with temperature, but the altimeter does: flown at the published altitude on a cold day the aircraft is lower and meets the glide path closer in. Flown at the corrected altitude it meets the path close to the published point.</li>
+        <li><b>T fix to IF</b>: the gradient, angle and rate of descent needed to leave a T fix at its altitude and be at the IF at the IF altitude (corrected altitudes when the temperature is entered).</li>
+        <li><b>Glide path intercept</b> (ILS, LPV, LNAV/VNAV): the IF altitude is held until the glide path is met (or the FAF altitude, if it is lower). The intercept is where the glide path, from the TCH over the threshold at the published angle, reaches that altitude. The ILS glide slope and the LPV path are geometric and do not change with temperature, but the altimeter does: flown at the published altitude on a cold day the aircraft is lower and meets the glide path closer in. Flown at the corrected altitude it meets the path close to the published point.</li>
         <li><b>LNAV/VNAV</b>: a baro-VNAV path is flown on the altimeter, so it is flatter and lower when it is cold. The angle shown is an estimate from the ISA deviation. Do not use baro-VNAV below the chart's temperature limit.</li>
       </ul>
     </details>
@@ -865,19 +870,23 @@ function update() {
     const gpaIn = num(state.gpa), tchIn = num(state.tch);
     const gpa = Number.isFinite(gpaIn) && gpaIn > 0 ? gpaIn : 3, tch = Number.isFinite(tchIn) ? tchIn : 50;
     grad = Math.tan(gpa * Math.PI / 180) * FT_PER_NM;
-    const iIdx = fafIdx >= 0 ? fafIdx : fx.findIndex(f => Number.isFinite(f.a));
-    if (fafIdx < 0) warns.push('Mark the FAF. The glide path intercept uses its altitude.');
+    // The aircraft arrives at the IF at its altitude and holds it until the glide path is intercepted
+    // (or steps down to the FAF altitude first when that is lower).
+    const ifIdx = fx.findIndex(f => f.r === 'IF');
+    const cands = [ifIdx, fafIdx].filter(i => i >= 0 && Number.isFinite(fx[i].a));
+    const iIdx = cands.length ? cands.reduce((m, i) => fx[i].a < fx[m].a ? i : m) : fx.findIndex(f => Number.isFinite(f.a));
+    if (!cands.length) warns.push('Mark the IF (and the FAF). The glide path is intercepted at the altitude held from the IF.');
     const base = tdze + tch;
     const dAt = alt => (alt - base) / grad;
     R.gp = { gpa: gpa, tch: tch, grad: grad, base: base, iIdx: iIdx };
     if (iIdx >= 0 && Number.isFinite(fx[iIdx].a)) {
-      const ia = fx[iIdx].a, fafD = dist[iIdx];
+      const ia = fx[iIdx].a, fafD = fafIdx >= 0 ? dist[fafIdx] : NaN;
       const rel = d => Number.isFinite(fafD) ? (Math.abs(d - fafD) < 0.05 ? 'at the FAF' : fmtNM(Math.abs(d - fafD)) + ' NM ' + (d > fafD ? 'before' : 'inside') + ' the FAF') : '';
       const tile = d => fmtNM(d) + ' <small>NM from thr</small>' + (rel(d) ? '<span class="sub2">' + rel(d) + '</span>' : '');
       const dPub = dAt(ia);
       R.gp.ia = ia; R.gp.dPub = dPub; R.gp.fafD = fafD;
-      set('gp-alt', fmtInt(ia) + ' <small>ft</small>' + (fixCor[iIdx] && fixCor[iIdx].add ? '<span class="sub2">today ' + fmtInt(fixCor[iIdx].fin) + ' ft</span>' : ''));
-      if (dPub > 0) set('gp-pub', tile(dPub)); else warns.push('The intercept altitude is below the glide path at the threshold. Check the TDZE, TCH and FAF altitude.');
+      set('gp-alt', fmtInt(ia) + ' <small>ft</small><span class="sub2">' + (iIdx === ifIdx ? 'held from ' + label(iIdx) + ' (IF)' : iIdx === fafIdx ? (ifIdx >= 0 ? 'step down to the FAF altitude' : 'FAF altitude') : label(iIdx)) + '</span>' + (fixCor[iIdx] && fixCor[iIdx].add ? '<span class="sub2">today ' + fmtInt(fixCor[iIdx].fin) + ' ft</span>' : ''));
+      if (dPub > 0) set('gp-pub', tile(dPub)); else warns.push('The intercept altitude is below the glide path at the threshold. Check the TDZE, TCH and the IF/FAF altitude.');
       if (T.path === 'geo' && cx && dPub > 0) {
         const trueAt = ind => aero + trueFromIndicated(ind - aero, cx);
         const corAlt = fixCor[iIdx] && Number.isFinite(fixCor[iIdx].fin) ? fixCor[iIdx].fin : ia;
@@ -885,7 +894,7 @@ function update() {
         R.gp.dCor = dCor; R.gp.dUnc = dUnc; R.gp.corAlt = corAlt;
         set('gp-cor', tile(dCor) + '<span class="sub2">flying ' + fmtInt(corAlt) + ' ft</span>');
         set('gp-unc', tile(dUnc) + '<span class="sub2">flying ' + fmtInt(ia) + ' ft</span>');
-        if (Number.isFinite(fafD) && dUnc < fafD - 0.05 && fixCor[iIdx] && fixCor[iIdx].add) warns.push('Flown at the published ' + fmtInt(ia) + ' ft today, the glide path is met ' + fmtNM(fafD - dUnc) + ' NM inside the FAF. Fly the corrected altitude.');
+        if (Number.isFinite(fafD) && dUnc < fafD - 0.05 && fixCor[iIdx] && fixCor[iIdx].add) warns.push('Held at the published ' + fmtInt(ia) + ' ft today, the glide path is met ' + fmtNM(fafD - dUnc) + ' NM inside the FAF. Fly the corrected altitude.');
       }
       if (T.path === 'geo' && !cx) { set('gp-cor', '<small>enter the temperature</small>'); set('gp-unc', '<small>enter the temperature</small>'); }
     } else warns.push('Enter the FAF altitude.');
@@ -900,6 +909,31 @@ function update() {
       if (cx && !Number.isFinite(lim)) warns.push('Enter the chart\'s baro-VNAV temperature limit to check it.');
     }
   }
+  // ---- T fix to IF: the descent needed to be at the IF at its altitude
+  const ifI = fx.findIndex(f => f.r === 'IF');
+  const tUse = !!cx && (!isNP || state.use === 'corr');
+  R.tdesc = [];
+  const tBox = [];
+  if (tf.some(t => Number.isFinite(t.a))) {
+    if (ifI < 0 || !Number.isFinite(fx[ifI].a)) warns.push('Mark the IF and enter its altitude to work out the descent from the T fixes.');
+    else tf.forEach((t, i) => {
+      if (!Number.isFinite(t.a)) return;
+      const side = i ? 'Right' : 'Left', nm = t.n || 'IAF', head = side + ' · ' + esc(nm) + ' → ' + esc(label(ifI));
+      const c1 = tCor[i], c2 = fixCor[ifI];
+      const useC = tUse && c1 && c2 && Number.isFinite(c1.fin) && Number.isFinite(c2.fin);
+      const hi = useC ? c1.fin : t.a, lo = useC ? c2.fin : fx[ifI].a;
+      if (!(t.d > 0)) { tBox.push('<div class="tile"><dt>' + head + '</dt><dd><small>enter the distance to the IF</small></dd></div>'); return; }
+      const g = (hi - lo) / t.d;
+      if (!(g > 0)) { tBox.push('<div class="tile"><dt>' + head + '</dt><dd><small>no descent</small><span class="sub2">' + fmtInt(hi) + ' ft is at or below the IF altitude</span></dd></div>'); R.tdesc.push({ side: side, nm: nm, none: true }); return; }
+      const ang = Math.atan(g / FT_PER_NM) * 180 / Math.PI;
+      R.tdesc.push({ side: side, nm: nm, g: g, ang: ang, hi: hi, lo: lo, d: t.d, cor: useC });
+      tBox.push('<div class="tile"><dt>' + head + '</dt><dd>' + fmtInt(g) + ' <small>ft/NM · ' + fmtDec(ang, 2) + '°</small>' +
+        '<span class="sub2">' + fmtInt(hi) + ' → ' + fmtInt(lo) + ' ft in ' + fmtNM(t.d) + ' NM' + (useC ? ' (corrected)' : '') + '</span>' +
+        '<span class="sub2">' + SPEEDS.map(k => k + ' kt ' + fmtInt(rateFpm(g, k))).join(' · ') + ' ft/min</span></dd></div>');
+    });
+  }
+  $('tDesc').innerHTML = tBox.join(''); $('tDescBox').hidden = !tBox.length;
+  $('rateWhat').textContent = isNP ? 'on the SCDA' : 'on the glide path';
   if (Number.isFinite(grad) && grad > 0) $('rates').innerHTML = SPEEDS.map(s => '<div class="rate"><span class="gs">' + s + ' KT</span><span class="fpm">' + fmtInt(rateFpm(grad, s)) + '</span></div>').join('');
   R.grad = grad;
 
@@ -991,7 +1025,11 @@ function drawScda(R) {
 function drawDiagram(R) {
   if (R.isNP) { if (R.np && !R.np.bad) drawScda(R); else $('diagram').hidden = true; return; }
   const el = $('diagram');
-  const pts = R.fx.map((f, i) => ({ d: R.dist[i], a: f.a, c: R.fixCor[i] && R.fixCor[i].add ? R.fixCor[i].fin : NaN, name: R.label(i), faf: i === R.fafIdx })).filter(p => Number.isFinite(p.d) && Number.isFinite(p.a));
+  const pts = R.fx.map((f, i) => ({ d: R.dist[i], a: f.a, c: R.fixCor[i] && R.fixCor[i].add ? R.fixCor[i].fin : NaN, name: R.label(i), faf: i === R.fafIdx, i: i })).filter(p => Number.isFinite(p.d) && Number.isFinite(p.a));
+  const ifI = R.fx.findIndex(f => f.r === 'IF');
+  const tPts = [];
+  if (ifI >= 0 && Number.isFinite(R.dist[ifI])) R.tf.forEach((t, k) => { if (Number.isFinite(t.a) && t.d > 0) tPts.push({ d: R.dist[ifI] + t.d, a: t.a, c: R.tCor[k] && R.tCor[k].add ? R.tCor[k].fin : NaN, name: (t.n || (k ? 'Right' : 'Left') + ' IAF'), t: true, side: k }); });
+  pts.push(...tPts);
   if (!Number.isFinite(R.tdze) || !pts.length) { el.hidden = true; return; }
   const W = 800, H = 370, L = 62, Rm = 22, T = 34, B = (R.isNP ? 40 : 86), pw = W - L - Rm, ph = H - T - B;
   const ds = pts.map(p => p.d);
@@ -1027,7 +1065,20 @@ function drawDiagram(R) {
     if (Number.isFinite(np.todDist)) s += '<circle cx="' + X(d1) + '" cy="' + Y(a1) + '" r="5" fill="var(--label)"/><text x="' + X(d1) + '" y="' + (Y(a1) - 26) + '" text-anchor="middle" class="t-lab">Descend ' + fmtNM(d1) + '</text>';
   } else if (!R.isNP && gp.grad) {
     const dEnd = xMax;
-    s += '<line x1="' + X(0) + '" y1="' + Y(gp.base) + '" x2="' + X(dEnd) + '" y2="' + Y(gp.base + gp.grad * dEnd) + '" stroke="var(--ink)" stroke-width="3"/>';
+    // glide path (thin) and the profile flown: T fix → IF, level at the intercept altitude, then down the glide path
+    s += '<line x1="' + X(0) + '" y1="' + Y(gp.base) + '" x2="' + X(dEnd) + '" y2="' + Y(gp.base + gp.grad * dEnd) + '" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="8 5"/>';
+    if (Number.isFinite(gp.dPub) && gp.dPub > 0) {
+      const iD = R.dist[gp.iIdx];
+      const chain = pts.filter(p => !p.t && p.i >= gp.iIdx && p.d > gp.dPub && (ifI < 0 || p.i <= ifI)).sort((a, b) => b.d - a.d);
+      const starts = tPts.length ? tPts : (chain.length ? [chain[0]] : []);
+      starts.forEach(st => {
+        let d = 'M' + X(st.d) + ' ' + Y(st.a);
+        chain.forEach(p => { if (p !== st) d += ' L' + X(p.d) + ' ' + Y(p.a); });
+        d += ' L' + X(gp.dPub) + ' ' + Y(gp.ia) + ' L' + X(0) + ' ' + Y(gp.base);
+        s += '<path d="' + d + '" fill="none" stroke="var(--ink)" stroke-width="3" stroke-linejoin="round"/>';
+      });
+      if (!starts.length) s += '<path d="M' + X(gp.dPub) + ' ' + Y(gp.ia) + ' L' + X(0) + ' ' + Y(gp.base) + '" fill="none" stroke="var(--ink)" stroke-width="3"/>';
+    }
     s += '<text x="' + (X(dEnd * .3) + 8) + '" y="' + (Y(gp.base + gp.grad * dEnd * .3) + 24) + '" class="t-lab">' + fmtDec(gp.gpa, 2) + '°</text>';
     const mark = (d, cls, txt, dy) => { if (!Number.isFinite(d) || d <= 0) return; const a = gp.base + gp.grad * d; s += '<line x1="' + X(d) + '" y1="' + Y(a) + '" x2="' + X(d) + '" y2="' + (T + ph) + '" stroke="currentColor" class="' + cls + '" style="stroke:var(' + (cls === 't-red' ? '--crit' : cls === 't-cold' ? '--cold' : '--label') + ')" stroke-dasharray="2 4"/><circle cx="' + X(d) + '" cy="' + Y(a) + '" r="5.5" style="fill:var(' + (cls === 't-red' ? '--crit' : cls === 't-cold' ? '--cold' : '--label') + ')"/><text x="' + X(d) + '" y="' + (T + ph + 38 + dy) + '" text-anchor="middle" class="' + cls + '">' + txt + '</text>'; };
     mark(gp.dPub, 't-lab', 'Published ' + fmtNM(gp.dPub), 0);
@@ -1039,7 +1090,8 @@ function drawDiagram(R) {
     s += '<line x1="' + X(p.d) + '" y1="' + Y(p.a) + '" x2="' + X(p.d) + '" y2="' + Y(R.tdze) + '" stroke="var(--muted)" stroke-dasharray="3 4"/>';
     if (Number.isFinite(p.c)) s += '<line x1="' + X(p.d) + '" y1="' + Y(p.a) + '" x2="' + X(p.d) + '" y2="' + Y(p.c) + '" class="cold-s" stroke-width="2"/><path d="M' + (X(p.d) - 6) + ' ' + Y(p.c) + ' l6 -6 l6 6 l-6 6 z" class="cold-f"/><text x="' + (X(p.d) + 9) + '" y="' + (Y(p.c) + 5) + '" class="t-lab cold" style="font-size:14px">' + f(p.c) + '<tspan class="snow" dx="3">\u2744\uFE0E</tspan></text>';
     s += '<circle cx="' + X(p.d) + '" cy="' + Y(p.a) + '" r="5" fill="var(--surface)" stroke="var(--ink)" stroke-width="2"/>';
-    s += '<text x="' + X(p.d) + '" y="' + (Y(Number.isFinite(p.c) ? Math.max(p.a, p.c) : p.a) - 12) + '" text-anchor="middle" class="t-name">' + esc(p.name) + (p.faf && p.name !== 'FAF' ? ' (FAF)' : '') + '</text>';
+    const twin = p.t && p.side === 1 && tPts.length === 2 && Math.abs(tPts[0].d - p.d) < xMax * .06;
+    s += twin ? '<text x="' + (X(p.d) - 12) + '" y="' + (Y(p.a) + 22) + '" text-anchor="end" class="t-name">' : '<text x="' + X(p.d) + '" y="' + (Y(Number.isFinite(p.c) ? Math.max(p.a, p.c) : p.a) - 12) + '" text-anchor="middle" class="t-name">' + esc(p.name) + (p.faf && p.name !== 'FAF' ? ' (FAF)' : '') + '</text>';
     s += '<text x="' + (X(p.d) - 8) + '" y="' + (Y(p.a) + 18) + '" text-anchor="end" class="t-muted">' + f(p.a) + '</text>';
   });
   s += '</svg>';
@@ -1076,11 +1128,16 @@ function buildReport() {
     L.push('  Angle ' + txt('np-ang') + '   Gradient ' + txt('np-grad') + '   Ratio ' + txt('np-ratio'));
     L.push('  MDA crossing ' + txt('np-mda') + '   Top of descent ' + txt('np-tod') + '   ' + txt('np-backlbl') + ' ' + txt('np-back'));
   } else {
-    L.push('GLIDE PATH INTERCEPT');
+    L.push('GLIDE PATH INTERCEPT (altitude held from the IF)');
     L.push('  Intercept altitude ' + txt('gp-alt'));
     L.push('  Published: ' + txt('gp-pub'));
     if (R.T.path === 'geo') { L.push('  Corrected altitude: ' + txt('gp-cor')); L.push('  Uncorrected today: ' + txt('gp-unc')); }
     else L.push('  Baro-VNAV path today: ' + txt('gp-vnav'));
+  }
+  if (R.tdesc.length) {
+    L.push(''); L.push('T FIX TO IF DESCENT');
+    R.tdesc.forEach(t => L.push('  ' + t.side + ' ' + t.nm + ': ' + (t.none ? 'no descent' : fmtInt(t.g) + ' ft/NM, ' + fmtDec(t.ang, 2) + ' deg, ' + fmtInt(t.hi) + ' to ' + fmtInt(t.lo) + ' ft in ' + fmtNM(t.d) + ' NM' + (t.cor ? ' (corrected)' : '') + '; ' + SPEEDS.map(k => k + ' kt ' + fmtInt(rateFpm(t.g, k))).join(', ') + ' ft/min')));
+    L.push('');
   }
   const rt = Array.from($('rates').children).map(e => e.textContent.replace(/(\d) KT/, '$1 kt ')).join('  ');
   if (rt) L.push('  Rate of descent (ft/min): ' + rt);
@@ -1377,7 +1434,7 @@ loadAll(); update();
 <script>
 (function () {
   var el = document.getElementById('offlineStatus');
-  var CACHE = 'appcalc-v4', NEED = 6, done = false;
+  var CACHE = 'appcalc-v5', NEED = 6, done = false;
   function set(cls, txt) { el.className = 'pill ' + cls; el.textContent = txt; }
   function fail(txt) { if (!done) set('off', txt); }
   if (!('serviceWorker' in navigator)) { set('off', 'This view cannot save the app. Open the site in Safari and add it from there.'); return; }

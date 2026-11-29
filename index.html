@@ -1058,11 +1058,13 @@ function update() {
     if (cd.level) { tBox.push('<tr class="tfirst"><td class="wide" data-l="Leg">' + title + '</td><td class="tnote" colspan="' + span + '">level, no descent</td></tr>'); R.tdesc.push({ side: title0.replace(/ · $/, ''), names: names, cor: useC, level: true }); return; }
     const notes = [];
     if (cd.hold > 0.05) {
-      // say where the descent starts from the last fix passed before it
-      let pf = cpts[0];
-      cpts.forEach(q => { if (q.x >= cd.tod - 1e-9 && q.x < pf.x) pf = q; });
-      const after = pf.x - cd.tod;
-      notes.push('maintain ' + fmtInt(cpts[0].a) + ' ft, start down ' + (after < 0.05 ? 'at ' + pf.n : fmtNM(after) + ' NM after ' + pf.n));
+      // say where the descent starts as a distance to the fix ahead of the aircraft (the next fix inbound, or the end of the descent)
+      let ahead = null;
+      cpts.forEach(q => { if (q.x < cd.tod - 1e-9 && (!ahead || q.x > ahead.x)) ahead = q; });
+      const aheadName = ahead ? ahead.n : names[names.length - 1], aheadX = ahead ? ahead.x : 0;
+      const before = cd.tod - aheadX;
+      const atFix = cpts.find(q => Math.abs(q.x - cd.tod) < 0.05);
+      notes.push('maintain ' + fmtInt(cpts[0].a) + ' ft, start down ' + (atFix ? 'at ' + atFix.n : fmtNM(before) + ' NM before ' + aheadName));
     }
     cpts.slice(1).forEach(q => notes.push('cross ' + q.n + ' at ' + fmtInt(cd.at(q.x)) + ' ft' + (Number.isFinite(q.a) ? ' (min ' + fmtInt(q.a) + ')' : '')));
     R.tdesc.push({ side: title0.replace(/ · $/, ''), names: names, cor: useC, g: cd.g, notes: notes });
@@ -1710,7 +1712,7 @@ loadAll(); update();
 <script>
 (function () {
   var el = document.getElementById('offlineStatus');
-  var CACHE = 'appcalc-v19', NEED = 6, done = false;
+  var CACHE = 'appcalc-v20', NEED = 6, done = false;
   function set(cls, txt) { el.className = 'pill ' + cls; el.textContent = txt; }
   function fail(txt) { if (!done) set('off', txt); }
   if (!('serviceWorker' in navigator)) { set('off', 'This view cannot save the app. Open the site in Safari and add it from there.'); return; }

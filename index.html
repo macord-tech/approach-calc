@@ -181,6 +181,8 @@
   .x:disabled { opacity: .35; cursor: default; }
   .tbl-fix col.c-name { width: 24%; } .tbl-fix col.c-role { width: 16%; } .tbl-fix col.c-x { width: 50px; }
   .tbl-ma { max-width: 640px; }
+  .ma-box { margin-top: 20px; padding: 4px 14px 14px; border: 2px dashed var(--crit); border-radius: 8px; }
+  .ma-box h3 { color: var(--crit); margin-top: 10px; }
   .tstep { color: var(--muted); font-size: 20px; text-align: center; }
   .addpt { white-space: nowrap; }
   .tcols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 24px; }
@@ -416,6 +418,7 @@
     <button type="button" class="btn small" id="addMsa" style="margin-top:10px">Add sector</button>
   </div></div>
 
+    <div class="ma-box">
     <h3>Missed approach</h3>
     <p class="hint">Each waypoint in order with its minimum altitude, including the final holding or clearance altitude.</p>
     <table class="tbl-ma">
@@ -423,6 +426,7 @@
       <tbody id="maRows"></tbody>
     </table>
     <button type="button" class="btn small" id="addMa" style="margin-top:10px">Add waypoint</button>
+    </div>
   </section>
 
   <section class="panel" aria-labelledby="h-res">
@@ -1484,10 +1488,23 @@ $('printBtn').addEventListener('click', () => { try { window.print(); } catch (e
   const say = t => { msg.textContent = t; };
   const copy = o => JSON.parse(JSON.stringify(o));
 
+  // airport identifier: the first word of the name when it looks like one (CYKA, CYYF, KSEA …)
+  const apt = n => { const m = String(n).trim().toUpperCase().match(/^([A-Z][A-Z0-9]{3})\b/); return m ? m[1] : ''; };
   function fill(pick) {
     const names = Object.keys(Lb.items).sort((a, b) => a.localeCompare(b));
-    sel.innerHTML = '<option value="">' + (names.length ? 'Choose an approach…' : 'No saved approaches yet') + '</option>' + names.map(() => '<option></option>').join('');
-    names.forEach((n, i) => { const it = Lb.items[n]; sel.options[i + 1].value = n; sel.options[i + 1].textContent = n + (TYPES[it.type] && n.toUpperCase().indexOf(TYPES[it.type].name) < 0 ? '  ·  ' + TYPES[it.type].name : ''); });
+    sel.innerHTML = '';
+    const first = document.createElement('option'); first.value = ''; first.textContent = names.length ? 'Choose an approach…' : 'No saved approaches yet'; sel.appendChild(first);
+    const groups = {};
+    names.forEach(n => { const g = apt(n) || 'Other'; (groups[g] = groups[g] || []).push(n); });
+    Object.keys(groups).sort((a, b) => (a === 'Other') - (b === 'Other') || a.localeCompare(b)).forEach(g => {
+      const og = document.createElement('optgroup'); og.label = g;
+      groups[g].forEach(n => {
+        const it = Lb.items[n], o = document.createElement('option');
+        o.value = n; o.textContent = n + (TYPES[it.type] && n.toUpperCase().indexOf(TYPES[it.type].name.toUpperCase()) < 0 ? '  ·  ' + TYPES[it.type].name : '');
+        og.appendChild(o);
+      });
+      sel.appendChild(og);
+    });
     sel.value = pick && Lb.items[pick] ? pick : '';
     delBtn.disabled = !sel.value;
   }
@@ -1712,7 +1729,7 @@ loadAll(); update();
 <script>
 (function () {
   var el = document.getElementById('offlineStatus');
-  var CACHE = 'appcalc-v20', NEED = 6, done = false;
+  var CACHE = 'appcalc-v21', NEED = 6, done = false;
   function set(cls, txt) { el.className = 'pill ' + cls; el.textContent = txt; }
   function fail(txt) { if (!done) set('off', txt); }
   if (!('serviceWorker' in navigator)) { set('off', 'This view cannot save the app. Open the site in Safari and add it from there.'); return; }

@@ -1,0 +1,1272 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Approach Calculator</title>
+<link rel="apple-touch-icon" sizes="180x180" href="icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Approach Calc">
+<style>
+  /* One app for the approach: SCDA for non-precision, glide path intercept for ILS/LPV/LNAV-VNAV,
+     cold weather correction for every altitude. Palette shared with the SCDA and Cold WX tools. */
+  :root {
+    --paper: #CDD1D6;
+    --surface: #E4E7EA;
+    --field: #D6DADF;
+    --ink: #0F141A;
+    --muted: #546170;
+    --rule: #ADB3BA;
+    --accent: #1F5FA8;
+    --accent-bg: #DCE7F3;
+    --accent-ink: #FFFFFF;
+    --warn: #B3261A;
+    --warn-bg: #ECE9E8;
+    --crit: #B3261A;
+    --label: #D2601A;
+    --terrain: #CBD5E0;
+    --terrain-line: #7F8D9C;
+    --block: #BFC8D2;
+    --f-display: 'Barlow Condensed', 'Arial Narrow', 'Helvetica Neue', Arial, sans-serif;
+    --f-body: 'Barlow', -apple-system, 'Helvetica Neue', Arial, sans-serif;
+    --f-data: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --paper: #26292D;
+      --surface: #31353A;
+      --field: #282B2F;
+      --ink: #EEF0F2;
+      --muted: #B0B5BB;
+      --rule: #4A4F55;
+      --accent: #B79CF0;
+      --accent-bg: #2D2640;
+      --accent-ink: #1E2023;
+      --warn: #FF8F7D;
+      --warn-bg: #3A2D2A;
+      --crit: #FF8F7D;
+      --label: #F29A4B;
+      --terrain: #3B4045;
+      --terrain-line: #7C838A;
+      --block: #6A7077;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --paper: #26292D;
+    --surface: #31353A;
+    --field: #282B2F;
+    --ink: #EEF0F2;
+    --muted: #B0B5BB;
+    --rule: #4A4F55;
+    --accent: #B79CF0;
+    --accent-bg: #2D2640;
+    --accent-ink: #1E2023;
+    --warn: #FF8F7D;
+    --warn-bg: #3A2D2A;
+    --crit: #FF8F7D;
+    --label: #F29A4B;
+    --terrain: #3B4045;
+    --terrain-line: #7C838A;
+    --block: #6A7077;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: radial-gradient(1200px 500px at 85% -10%, var(--accent-bg), transparent 70%), var(--paper); background-attachment: fixed;
+    color: var(--ink); font-family: var(--f-body); font-size: 16px; line-height: 1.45;
+    padding-block: max(18px, env(safe-area-inset-top, 0px)) 44px;
+    padding-left: max(14px, env(safe-area-inset-left, 0px)); padding-right: max(14px, env(safe-area-inset-right, 0px));
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; display: grid; gap: 18px; }
+  header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 12px; padding: 14px 16px; border: 1px solid var(--rule); border-bottom: 3px solid var(--accent); border-radius: 8px; background: linear-gradient(110deg, var(--surface), var(--accent-bg)); }
+  h1 { font-family: var(--f-display); font-weight: 600; margin: 0; font-size: clamp(30px, 5vw, 44px); line-height: 1.02; }
+  .hdr-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+  .btn { font: inherit; font-size: 15px; font-weight: 600; min-height: 44px; padding: 0 14px; border: 1px solid var(--accent); border-radius: 4px; background: transparent; color: var(--accent); cursor: pointer; white-space: nowrap; transition: background-color .15s, color .15s, transform .1s; }
+  .btn:active { transform: scale(.97); }
+  .btn:not(:disabled):hover { background: var(--accent); color: var(--accent-ink); }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .btn.danger:not(:disabled) { border-color: var(--warn); color: var(--warn); }
+  .btn.danger:not(:disabled):hover, .btn.danger.armed { background: var(--warn); color: var(--paper); }
+  .btn.small { min-height: 36px; font-size: 14px; padding: 0 10px; }
+  button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+  .panel { background: var(--surface); border: 1px solid var(--rule); border-top: 3px solid var(--accent); border-radius: 6px; padding: 16px; min-width: 0; }
+  .grid2 { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 18px; align-items: start; }
+  @media (max-width: 900px) { .grid2 { grid-template-columns: minmax(0, 1fr); } }
+  h2 { font-family: var(--f-display); font-weight: 600; font-size: 21px; margin: 0 0 12px; text-transform: uppercase; letter-spacing: .06em; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  h2::before { content: ""; width: 4px; height: 20px; border-radius: 2px; background: var(--accent); }
+  h3 { font-family: var(--f-display); font-weight: 600; font-size: 17px; margin: 18px 0 6px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  .hint { color: var(--muted); font-size: 14px; margin: 0 0 8px; }
+  .lbl { font-family: var(--f-display); font-weight: 500; font-size: 14px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+  .field { display: grid; gap: 5px; min-width: 0; align-content: start; }
+  .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px 16px; margin-top: 12px; }
+  .inwrap { display: flex; align-items: stretch; gap: 8px; min-width: 0; }
+  .in { min-width: 0; width: 100%; height: 46px; border: 1px solid var(--rule); border-radius: 4px; background: var(--field); color: var(--ink); padding: 0 10px; font-family: var(--f-data); font-weight: 500; font-size: 19px; font-variant-numeric: tabular-nums; }
+  .in.txt { font-family: var(--f-body); font-size: 17px; }
+  select.in { font-family: var(--f-body); font-size: 16px; appearance: auto; }
+  .in:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-bg); }
+  input::placeholder { color: var(--muted); opacity: .8; font-family: var(--f-body); font-size: 15px; }
+  .unit { display: flex; align-items: center; min-width: 26px; color: var(--muted); font-family: var(--f-data); font-size: 15px; }
+  .sign { width: 52px; flex: none; border: 1px solid var(--rule); border-radius: 4px; background: var(--field); color: var(--ink); font-family: var(--f-data); font-weight: 600; font-size: 22px; cursor: pointer; }
+
+  .seg { display: flex; flex-wrap: wrap; border: 1px solid var(--rule); border-radius: 5px; overflow: hidden; background: var(--field); }
+  .seg button { flex: 1 1 auto; min-height: 44px; padding: 4px 10px; border: 0; border-left: 1px solid var(--rule); margin-left: -1px; background: transparent; color: var(--ink); font-family: var(--f-body); font-weight: 600; font-size: 15px; cursor: pointer; line-height: 1.15; }
+  .seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); box-shadow: inset 0 -3px 0 rgba(0,0,0,.25); }
+  .seg.types { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .seg.types button { border-left: 1px solid var(--rule); border-top: 1px solid var(--rule); margin: -1px 0 0 -1px; }
+  @media (max-width: 520px) { .seg.types { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+  .saved { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: end; }
+  @media (max-width: 600px) { .saved { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .saved .field { grid-column: 1 / -1; } }
+  .msg { font-family: var(--f-data); font-size: 13px; color: var(--muted); min-height: 1.2em; display: block; margin-top: 4px; }
+  details { margin-top: 6px; }
+  summary { min-height: 40px; display: flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 600; font-size: 15px; }
+  .sync { border-top: 1px solid var(--rule); margin-top: 10px; padding-top: 2px; }
+  .sync-body { display: grid; gap: 8px; padding-bottom: 6px; }
+  .sync-body p, .sync-body ol { margin: 0; font-size: 14px; color: var(--muted); }
+  .sync-body ol { padding-left: 20px; }
+  .btnrow { display: flex; gap: 8px; flex-wrap: wrap; }
+  .syncdot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); display: inline-block; flex: none; }
+  .syncdot.ok { background: #2E9E5B; } .syncdot.busy { background: var(--label); } .syncdot.err { background: var(--warn); }
+
+  table { width: 100%; border-collapse: collapse; }
+  th { font-family: var(--f-display); font-weight: 500; font-size: 12px; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); text-align: left; padding: 6px 4px; border-bottom: 2px solid var(--ink); vertical-align: bottom; line-height: 1.1; }
+  td { padding: 6px 4px; border-bottom: 1px solid var(--rule); vertical-align: middle; }
+  th.num, td.num { text-align: right; }
+  td .in { height: 42px; font-size: 17px; padding: 0 7px; }
+  td .in.al { text-align: right; }
+  td select.in { font-size: 15px; padding: 0 4px; }
+  .out { font-family: var(--f-data); font-weight: 600; font-size: 19px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .out.dim { color: var(--muted); font-weight: 500; font-size: 15px; }
+  .out.cold { color: #2F7CC9; }
+  .x { width: 38px; height: 38px; border: 1px solid var(--rule); border-radius: 50%; background: var(--field); color: var(--muted); font-size: 20px; line-height: 1; cursor: pointer; }
+  .x:hover { color: var(--warn); border-color: var(--warn); }
+  .x:disabled { opacity: .35; cursor: default; }
+  .tbl-fix col.c-name { width: 24%; } .tbl-fix col.c-role { width: 16%; } .tbl-fix col.c-x { width: 50px; }
+  .tcols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 24px; }
+  @media (max-width: 900px) { .tcols { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 640px) {
+    thead { display: none; }
+    table, tbody, tr, td { display: block; }
+    tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; padding: 12px 0; border-bottom: 2px solid var(--rule); }
+    td, td.num { border: 0; padding: 0; text-align: left; }
+    td::before { content: attr(data-l); display: block; margin-bottom: 3px; font-family: var(--f-display); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+    td.wide { grid-column: 1 / -1; }
+    td.del { grid-column: 1 / -1; }
+    td.del::before { content: none; }
+    td .in.al { text-align: left; }
+  }
+
+  .pill { display: inline-flex; align-items: center; gap: 8px; padding: 6px 13px; border-radius: 999px; font-weight: 600; font-size: 14px; background: var(--field); color: var(--ink); border: 1px solid var(--rule); }
+  .pill::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+  .pill.on { background: var(--accent-bg); color: var(--accent); border-color: transparent; }
+  .pill.on::before { background: var(--accent); }
+  #offlineStatus.on { background: #1D3349; color: #9FD2FF; border-color: #2F4F6E; }
+  #offlineStatus.on::before { background: #9FD2FF; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 10px 0; }
+  .tile { background: var(--field); border: 1px solid var(--rule); border-left: 4px solid var(--accent); border-radius: 6px; padding: 8px 12px; min-width: 0; }
+  .tile.key { border-left-color: var(--label); }
+  .tile.key dd { color: var(--label); }
+  .tile dt { font-family: var(--f-display); font-weight: 500; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .tile dd { margin: 2px 0 0; font-family: var(--f-data); font-weight: 600; font-size: 24px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; line-height: 1.15; }
+  .tile dd small { font-family: var(--f-body); font-weight: 500; font-size: 13px; color: var(--muted); }
+  .tile .sub2 { display: block; font-family: var(--f-body); font-weight: 500; font-size: 13px; color: var(--muted); margin-top: 2px; }
+  dl.tiles { margin: 10px 0; }
+  .rates { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; }
+  .rate { display: grid; gap: 1px; padding: 7px 10px; border: 1px solid var(--rule); border-radius: 4px; background: var(--field); }
+  .rate .gs { font-family: var(--f-display); font-size: 13px; letter-spacing: .08em; color: var(--muted); }
+  .rate .fpm { font-family: var(--f-data); font-weight: 600; font-size: 19px; }
+  .warn { display: grid; gap: 8px; margin-top: 12px; }
+  .warn p { margin: 0; padding: 9px 12px; border-radius: 4px; background: var(--warn-bg); color: var(--warn); font-weight: 500; font-size: 15px; }
+  .diagram { margin: 12px 0 4px; border: 1px solid var(--rule); border-radius: 4px; background: var(--field); padding: 4px; }
+  .diagram svg { display: block; width: 100%; height: auto; }
+  .diagram text { font-family: var(--f-data); fill: var(--ink); font-size: 14px; }
+  .diagram .t-name { font-family: var(--f-body); font-weight: 600; }
+  .diagram .t-muted { fill: var(--muted); font-size: 12px; }
+  .diagram .t-lab { fill: var(--label); font-weight: 700; }
+  .diagram .t-red { fill: var(--crit); font-weight: 700; }
+  .diagram .t-cold { fill: #2F7CC9; font-weight: 700; }
+  .notes { color: var(--muted); font-size: 14px; display: grid; gap: 6px; padding-left: 18px; margin: 8px 0 0; }
+  .export { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--rule); }
+  .export-text { width: 100%; min-height: 220px; margin-top: 8px; font-family: var(--f-data); font-size: 13px; background: var(--field); color: var(--ink); border: 1px solid var(--rule); border-radius: 4px; padding: 8px; }
+  .foot { color: var(--muted); font-size: 13px; margin: 0; }
+  [hidden] { display: none !important; }
+  @media print {
+    :root, :root:not([data-theme="light"]), :root[data-theme="dark"], :root[data-theme="light"] { color-scheme: light; --paper:#fff; --surface:#fff; --field:#fff; --ink:#000; --muted:#444; --rule:#999; --accent:#000; --accent-bg:#e6e6e6; --crit:#000; --warn:#000; --label:#333; }
+    body { background: #fff !important; }
+    .hdr-btns, .saved, .sync, .export, .export-text, .x, #addFix, #addMsa, #offlineStatus, .sign { display: none !important; }
+    .panel { break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Approach Calculator</h1>
+    <div class="hdr-btns">
+      <button type="button" class="btn danger" id="clearBtn">Clear fields</button>
+      <button type="button" class="btn" id="themeBtn" aria-label="Switch between dark and light theme">Dark</button>
+    </div>
+    <div style="flex-basis:100%"><span class="pill" id="offlineStatus">Checking offline storage…</span></div>
+  </header>
+
+  <div class="grid2">
+    <section class="panel" aria-labelledby="h-appr">
+      <h2 id="h-appr">Approach</h2>
+      <div class="saved">
+        <div class="field">
+          <label class="lbl" for="savedSel">Saved approaches</label>
+          <select class="in" id="savedSel"></select>
+        </div>
+        <button type="button" class="btn" id="saveApprBtn">Save approach</button>
+        <button type="button" class="btn danger" id="delApprBtn" disabled>Delete</button>
+      </div>
+      <span class="msg" id="savedMsg" aria-live="polite"></span>
+      <details class="sync">
+        <summary><span class="syncdot" id="syncDot"></span><span id="syncTxt">Not syncing</span></summary>
+        <div class="sync-body">
+          <p>Saved approaches are kept on this device and copied to a <b>secret GitHub Gist</b> in your account, so your iPad, phone and desktop share one list. Works offline and catches up when you are back online. If the SCDA, Cold WX or Instructor Hub app is already syncing in this browser, its token is used automatically.</p>
+          <details><summary>How to get a token</summary>
+            <ol>
+              <li>On github.com: <b>Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token</b>.</li>
+              <li>Under <b>Account permissions</b> set <b>Gists</b> to <b>Read and write</b>. No repository access is needed. Your SCDA or Instructor Hub token already has this.</li>
+              <li>Copy the token and paste it below.</li>
+            </ol>
+          </details>
+          <label class="lbl" for="syncTok">GitHub token</label>
+          <input class="in txt" id="syncTok" type="password" autocomplete="off" placeholder="github_pat_…">
+          <div class="btnrow">
+            <button type="button" class="btn" id="syncSaveBtn">Save token &amp; sync</button>
+            <button type="button" class="btn" id="syncNowBtn" hidden>Sync now</button>
+            <button type="button" class="btn danger" id="syncStopBtn" hidden>Stop syncing here</button>
+          </div>
+          <span class="msg" id="syncMsg" aria-live="polite"></span>
+          <span class="msg" id="syncGist"></span>
+          <h3>Approaches from the old tools</h3>
+          <p>Brings in the approaches saved in the SCDA Calculator and the Cold Weather Altitude Correction tool (on this device, and from their gists when syncing). Approaches with the same name are combined. Check the approach type and the FAF on each one after importing.</p>
+          <div class="btnrow"><button type="button" class="btn" id="importBtn">Import approaches</button></div>
+          <span class="msg" id="importMsg" aria-live="polite"></span>
+        </div>
+      </details>
+
+      <div class="fields">
+        <div class="field" style="grid-column: 1 / -1">
+          <label class="lbl" for="appr">Approach name</label>
+          <input class="in txt" id="appr" autocomplete="off" placeholder="e.g. CYKA ILS RWY 08">
+        </div>
+        <div class="field" style="grid-column: 1 / -1">
+          <span class="lbl" id="l-type">Approach type</span>
+          <div class="seg types" role="group" aria-labelledby="l-type" data-seg="type">
+            <button type="button" data-v="ILS">ILS</button><button type="button" data-v="LPV">LPV</button><button type="button" data-v="LNAVVNAV">LNAV/VNAV</button><button type="button" data-v="LNAV">LNAV</button>
+            <button type="button" data-v="LOC">LOC</button><button type="button" data-v="LOCBC">LOC/BC</button><button type="button" data-v="VOR">VOR</button><button type="button" data-v="NDB">NDB</button>
+          </div>
+        </div>
+        <div class="field">
+          <label class="lbl" for="tdze">TDZE</label>
+          <div class="inwrap"><input class="in" id="tdze" inputmode="decimal" autocomplete="off" placeholder="e.g. 1133"><span class="unit">ft</span></div>
+        </div>
+        <div class="field">
+          <label class="lbl" for="mins" id="l-mins">MDA</label>
+          <div class="inwrap"><input class="in" id="mins" inputmode="decimal" autocomplete="off" placeholder="e.g. 1500"><span class="unit">ft</span></div>
+        </div>
+        <div class="field path-only">
+          <label class="lbl" for="gpa">Glide path angle</label>
+          <div class="inwrap"><input class="in" id="gpa" inputmode="decimal" autocomplete="off" placeholder="3.00"><span class="unit">°</span></div>
+        </div>
+        <div class="field path-only">
+          <label class="lbl" for="tch">TCH</label>
+          <div class="inwrap"><input class="in" id="tch" inputmode="decimal" autocomplete="off" placeholder="50"><span class="unit">ft</span></div>
+        </div>
+        <div class="field vnav-only">
+          <label class="lbl" for="vtemp">Baro-VNAV not below</label>
+          <div class="inwrap"><input class="in" id="vtemp" inputmode="decimal" autocomplete="off" placeholder="from chart"><span class="unit">°C</span></div>
+        </div>
+        <div class="field">
+          <label class="lbl" for="aeroElev">Aerodrome elevation</label>
+          <div class="inwrap"><input class="in" id="aeroElev" inputmode="decimal" autocomplete="off" placeholder="Same as TDZE"><span class="unit">ft</span></div>
+        </div>
+      </div>
+    </section>
+    <section class="panel" aria-labelledby="h-day">
+      <h2 id="h-day">Today</h2>
+      <div class="fields" style="margin-top:0">
+        <div class="field">
+          <label class="lbl" for="temp">Aerodrome temperature</label>
+          <div class="inwrap">
+            <button type="button" class="sign" id="signBtn" aria-label="Change the sign of the temperature">±</button>
+            <input class="in" id="temp" inputmode="decimal" autocomplete="off" placeholder="e.g. -20">
+            <span class="unit" data-unit="temp">°C</span>
+          </div>
+        </div>
+        <div class="field">
+          <span class="lbl" id="l-tU">Units</span>
+          <div class="seg" role="group" aria-labelledby="l-tU" data-seg="tU"><button type="button" data-v="C">°C</button><button type="button" data-v="F">°F</button></div>
+        </div>
+        <div class="field" style="grid-column: 1 / -1">
+          <span class="lbl" id="l-method">Correction method</span>
+          <div class="seg" role="group" aria-labelledby="l-method" data-seg="method"><button type="button" data-v="capgen">CAP GEN</button><button type="button" data-v="accurate">TC Accurate</button><button type="button" data-v="simplified">TC Simplified</button></div>
+        </div>
+        <div class="field" id="thrField" style="grid-column: 1 / -1">
+          <span class="lbl" id="l-thr">Apply TC correction when</span>
+          <div class="seg" role="group" aria-labelledby="l-thr" data-seg="thr"><button type="button" data-v="isa">Below ISA</button><button type="button" data-v="zero">Below 0 °C (+10 °C at 1 000 ft+)</button></div>
+        </div>
+        <div class="field np-only" style="grid-column: 1 / -1">
+          <span class="lbl" id="l-use">SCDA built from</span>
+          <div class="seg" role="group" aria-labelledby="l-use" data-seg="use"><button type="button" data-v="corr">Corrected altitudes</button><button type="button" data-v="pub">Published altitudes</button></div>
+        </div>
+      </div>
+      <div style="margin-top:12px"><span class="pill" id="pill">Enter the temperature</span></div>
+      <dl class="tiles">
+        <div class="tile"><dt>ISA here</dt><dd id="r-isa">—</dd></div>
+        <div class="tile"><dt>Deviation</dt><dd id="r-dev">—</dd></div>
+        <div class="tile key"><dt id="r-minslbl">MDA</dt><dd id="r-mins">—</dd></div>
+      </dl>
+    </section>
+  </div>
+
+  <section class="panel" aria-labelledby="h-fix">
+    <h2 id="h-fix">Fixes</h2>
+    <p class="hint">From the runway outward. Each distance is from the fix before it; the first is from the threshold. Mark the FAF.</p>
+    <table class="tbl-fix">
+      <colgroup><col class="c-name"><col class="c-role"><col><col><col><col class="np-col"><col class="c-x"></colgroup>
+      <thead><tr><th>Fix</th><th>Role</th><th class="num">Published ft</th><th class="num">Dist NM</th><th class="num">Cold corr.</th><th class="num np-col">Cross at</th><th></th></tr></thead>
+      <tbody id="fixRows"></tbody>
+    </table>
+    <button type="button" class="btn small" id="addFix" style="margin-top:10px">Add fix</button>
+
+    <div class="tcols"><div>
+  <h3>T fixes (IAFs)</h3>
+    <table>
+      <thead><tr><th>Side</th><th>Fix</th><th class="num">Published ft</th><th class="num">To IF NM</th><th class="num">Cold corr.</th></tr></thead>
+      <tbody id="tRows"></tbody>
+    </table>
+
+    </div><div>
+  <h3>Sector altitudes</h3>
+    <table>
+      <thead><tr><th>Sector</th><th class="num">Published ft</th><th class="num">Cold corr.</th><th></th></tr></thead>
+      <tbody id="msaRows"></tbody>
+    </table>
+    <button type="button" class="btn small" id="addMsa" style="margin-top:10px">Add sector</button>
+  </div></div>
+  </section>
+
+  <section class="panel" aria-labelledby="h-res">
+    <h2 id="h-res"><span id="resTitle">SCDA</span> <span class="pill" id="apprTag" hidden></span></h2>
+    <div id="resNP">
+      <dl class="tiles">
+        <div class="tile key"><dt>Descent angle</dt><dd id="np-ang">—</dd></div>
+        <div class="tile"><dt>Gradient</dt><dd id="np-grad">—</dd></div>
+        <div class="tile"><dt>Descent ratio</dt><dd id="np-ratio">—</dd></div>
+        <div class="tile"><dt>Start descent</dt><dd id="np-tod">—</dd></div>
+        <div class="tile"><dt>MDA reached</dt><dd id="np-mda">—</dd></div>
+      </dl>
+    </div>
+    <div id="resGP" hidden>
+      <dl class="tiles">
+        <div class="tile"><dt>Intercept altitude</dt><dd id="gp-alt">—</dd></div>
+        <div class="tile key"><dt>Intercept · published</dt><dd id="gp-pub">—</dd></div>
+        <div class="tile"><dt>Intercept · corrected altitude</dt><dd id="gp-cor">—</dd></div>
+        <div class="tile"><dt>Intercept · uncorrected today</dt><dd id="gp-unc">—</dd></div>
+        <div class="tile vnav-only"><dt>Baro-VNAV path today</dt><dd id="gp-vnav">—</dd></div>
+      </dl>
+    </div>
+    <h3>Rate of descent <small style="text-transform:none;letter-spacing:0">(ft/min at ground speed)</small></h3>
+    <div class="rates" id="rates"></div>
+    <div class="diagram" id="diagram" hidden></div>
+    <div class="warn" id="warn" aria-live="polite"></div>
+    <details>
+      <summary>How this is worked out</summary>
+      <ul class="notes">
+        <li><b>Cold weather correction</b> (every fix, T fix, sector altitude and the MDA/DA): CAP GEN altitude correction chart, or TC Accurate / Simplified from AC 500-020. Height is measured above the aerodrome elevation (the altimeter setting source); it defaults to the TDZE. CAP GEN rounds an MDA/DA up to the next 10 ft and any other altitude up to the next 100 ft.</li>
+        <li><b>SCDA</b> (LNAV, LOC, LOC/BC, VOR, NDB; AC 700-028): a constant angle from 50 ft over the TDZE outward through every step-down fix to the FAF. The steepest segment sets the angle, so the path is at or above every fix. Descent starts where the path meets the FAF altitude, at or after the FAF. "Cross at" adds a 100 ft buffer to the path height at each step-down fix (not used in the calculation).</li>
+        <li><b>Glide path intercept</b> (ILS, LPV, LNAV/VNAV): distance from the threshold where the glide path, from the TCH at the threshold at the published angle, reaches the intercept altitude (the FAF altitude). The ILS glide slope and the LPV path are geometric and do not change with temperature, but the altimeter does: flown at the published altitude on a cold day the aircraft is lower and meets the glide path closer in. Flown at the corrected altitude it meets the path close to the published point.</li>
+        <li><b>LNAV/VNAV</b>: a baro-VNAV path is flown on the altimeter, so it is flatter and lower when it is cold. The angle shown is an estimate from the ISA deviation. Do not use baro-VNAV below the chart's temperature limit.</li>
+      </ul>
+    </details>
+    <div class="export">
+      <button type="button" class="btn" id="exportBtn">Export TXT</button>
+      <button type="button" class="btn" id="emailBtn">Email</button>
+      <button type="button" class="btn" id="printBtn">Print</button>
+      <span class="msg" id="exportMsg" aria-live="polite" style="margin:0"></span>
+    </div>
+    <textarea class="export-text" id="exportText" readonly hidden aria-label="Exported text"></textarea>
+  </section>
+
+  <p class="foot"><strong>Disclaimer:</strong> Planning aid only. The developer is not liable for errors, incidents or accidents that may arise from the use of this application. The pilot in command remains responsible for verifying all figures against the approach chart, CAP GEN and approved sources.</p>
+</div>
+<script>
+// ======================= helpers =======================
+const MINUS = '−';
+const $ = id => document.getElementById(id);
+const num = s => {
+  const t = String(s == null ? '' : s).trim().replace(',', '.').replace(MINUS, '-');
+  if (t === '' || t === '-' || t === '.') return NaN;
+  const v = Number(t);
+  return Number.isFinite(v) ? v : NaN;
+};
+const nf = new Intl.NumberFormat('en-CA', { maximumFractionDigits: 0 });
+const fmtInt = n => nf.format(Math.round(n) + 0).replace('-', MINUS).replace(/ | | /g, ' ');
+const fmtDec = (n, d) => (n < 0 ? MINUS : '') + Math.abs(n).toFixed(d);
+const fmtNM = n => (Math.round(n * 10) / 10).toFixed(1);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const FT_PER_NM = 6076.12;
+
+const TYPES = {
+  ILS: { name: 'ILS', path: 'geo', mins: 'DA' },
+  LPV: { name: 'LPV', path: 'geo', mins: 'DA' },
+  LNAVVNAV: { name: 'LNAV/VNAV', path: 'baro', mins: 'DA' },
+  LNAV: { name: 'LNAV', path: '', mins: 'MDA' },
+  LOC: { name: 'LOC', path: '', mins: 'MDA' },
+  LOCBC: { name: 'LOC/BC', path: '', mins: 'MDA' },
+  VOR: { name: 'VOR', path: '', mins: 'MDA' },
+  NDB: { name: 'NDB', path: '', mins: 'MDA' }
+};
+const ROLES = [['', 'Fix'], ['SD', 'Step-down'], ['FAF', 'FAF'], ['IF', 'IF'], ['IAF', 'IAF']];
+const BUFFER = 100;  // shown on SCDA crossing figures only
+const SPEEDS = [70, 90, 110, 130, 150];
+
+// ======================= state =======================
+// The approach (what gets saved) and the day's settings (not saved with an approach).
+const KEY = 'approachCalc.v1';
+const blankFix = role => ({ n: '', r: role || '', a: '', d: '' });
+const blankApproach = () => ({
+  appr: '', type: 'LNAV', tdze: '', mins: '', gpa: '', tch: '', vtemp: '', aeroElev: '',
+  fixes: [blankFix('FAF'), blankFix('IF')],
+  t: [{ n: '', a: '', d: '' }, { n: '', a: '', d: '' }],
+  msa: [{ s: '', a: '' }, { s: '', a: '' }, { s: '', a: '' }, { s: '', a: '' }]
+});
+const APPR_KEYS = ['appr', 'type', 'tdze', 'mins', 'gpa', 'tch', 'vtemp', 'aeroElev', 'fixes', 't', 'msa'];
+let state = Object.assign(blankApproach(), { temp: '', tU: 'C', method: 'capgen', thr: 'isa', use: 'corr' });
+try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && Array.isArray(s.fixes)) state = Object.assign(state, s); } catch (e) {}
+function normalise(s) {
+  if (!TYPES[s.type]) s.type = 'LNAV';
+  if (['capgen', 'accurate', 'simplified'].indexOf(s.method) < 0) s.method = 'capgen';
+  if (s.tU !== 'F') s.tU = 'C';
+  if (s.thr !== 'zero') s.thr = 'isa';
+  if (s.use !== 'pub') s.use = 'corr';
+  s.fixes = (s.fixes || []).map(f => ({ n: String(f.n || ''), r: ['SD', 'FAF', 'IF', 'IAF'].indexOf(f.r) >= 0 ? f.r : '', a: String(f.a == null ? '' : f.a), d: String(f.d == null ? '' : f.d) }));
+  if (!s.fixes.length) s.fixes = [blankFix('FAF')];
+  s.t = [0, 1].map(i => { const x = (s.t || [])[i] || {}; return { n: String(x.n || ''), a: String(x.a == null ? '' : x.a), d: String(x.d == null ? '' : x.d) }; });
+  s.msa = (s.msa || []).map(m => ({ s: String(m.s || ''), a: String(m.a == null ? '' : m.a) }));
+  ['appr', 'tdze', 'mins', 'gpa', 'tch', 'vtemp', 'aeroElev', 'temp'].forEach(k => { s[k] = String(s[k] == null ? '' : s[k]); });
+  return s;
+}
+normalise(state);
+function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+
+
+// ======================= SCDA (AC 700-028) =======================
+// rows: [{a, d}] working outward from the runway (d = NM from the row before; the first row is measured from the threshold).
+function profile(rows, thrElev, tch, tod) {
+  const n = rows.length;
+  if (n < 1 || !Number.isFinite(thrElev) || !Number.isFinite(tch)) return null;
+  const toThr = new Array(n);
+  let acc = 0;
+  for (let i = 0; i < n; i++) {
+    if (Number.isNaN(rows[i].a) && Number.isNaN(rows[i].d)) { toThr[i] = acc; continue; }
+    if (!Number.isFinite(rows[i].d) || rows[i].d < 0) return null;
+    acc += rows[i].d; toThr[i] = acc;
+  }
+  const end = thrElev + tch;
+  const need = rows.map(() => NaN);
+  let pa = end, pd = 0;
+  rows.forEach((r, i) => {
+    if (!Number.isFinite(r.a)) return;
+    if (toThr[i] > pd) need[i] = (r.a - pa) / (toThr[i] - pd);
+    pa = r.a; pd = toThr[i];
+  });
+  let grad = -Infinity;
+  need.forEach(g => { if (Number.isFinite(g) && g > grad) grad = g; });
+  if (!Number.isFinite(grad)) return null;
+  rows.forEach((r, i) => { if (Number.isFinite(r.a) && toThr[i] > 0) grad = Math.max(grad, (r.a - end) / toThr[i]); });
+  if (!(grad > 0)) return { bad: true, end: end };
+  const angle = Math.atan(grad / FT_PER_NM) * 180 / Math.PI;
+  const path = toThr.map(d => end + grad * d);
+  let todDist = NaN;
+  if (Number.isFinite(tod)) {
+    todDist = (tod - end) / grad;
+    for (let i = 0; i < n; i++) if (toThr[i] > todDist) path[i] = tod;
+  }
+  return { toThr: toThr, need: need, grad: grad, angle: angle, path: path, end: end, todDist: todDist };
+}
+const rateFpm = (grad, kt) => grad * kt / 60;
+
+// ======================= cold weather correction =======================
+const L0 = 0.0019812; // ISA lapse rate, °C per ft (0.0065 °C/m)
+function simplifiedCorrection(Hft, tC, elevFt, hssFt) {
+  const t0 = tC + L0 * elevFt;
+  return Hft * ((15 - t0) / (273 + t0 - 0.5 * L0 * (Hft + hssFt)));
+}
+function accurateCorrection(Hft, tC, elevFt) {
+  const dt = (tC + L0 * elevFt) - 15;
+  const denom = 273 + 15 - L0 * elevFt;
+  let c = 0;
+  for (let i = 0; i < 100; i++) {
+    const arg = 1 - L0 * (Hft + c) / denom;
+    if (!(arg > 0)) return NaN;
+    const next = (dt / L0) * Math.log(arg);
+    if (Math.abs(next - c) < 0.001) { c = next; break; }
+    c = next;
+  }
+  return c;
+}
+
+// CAP GEN Altitude Correction Chart (feet). Rows are aerodrome temperature in °C,
+// columns are height above the elevation of the altimeter setting source.
+// The +10 °C row has no figures below 1000 ft.
+const CAP_H = [200, 300, 400, 500, 600, 700, 800, 900, 1000, 1500, 2000, 3000, 4000, 5000];
+const CAP_T = [10, 0, -10, -20, -30, -40, -50];
+const CAP = {
+  '10':  [null, null, null, null, null, null, null, null, 20, 30, 40, 60, 80, 100],
+  '0':   [20, 20, 30, 30, 40, 40, 50, 50, 60, 90, 120, 170, 230, 290],
+  '-10': [20, 30, 40, 50, 60, 70, 80, 90, 100, 150, 200, 290, 390, 490],
+  '-20': [30, 50, 60, 70, 90, 100, 120, 130, 140, 210, 280, 430, 570, 710],
+  '-30': [40, 60, 80, 100, 120, 130, 150, 170, 190, 280, 380, 570, 760, 950],
+  '-40': [50, 80, 100, 120, 150, 170, 190, 220, 240, 360, 480, 720, 970, 1210],
+  '-50': [60, 90, 120, 150, 180, 210, 240, 270, 300, 450, 600, 890, 1190, 1500]
+};
+function capRow(key, h) {
+  const a = CAP[key];
+  for (let i = 0; i < CAP_H.length; i++) {
+    if (h === CAP_H[i]) return a[i];
+    if (h < CAP_H[i]) {
+      const lo = a[i - 1], hi = a[i];
+      if (lo == null || hi == null) return null;
+      return lo + (hi - lo) * (h - CAP_H[i - 1]) / (CAP_H[i] - CAP_H[i - 1]);
+    }
+  }
+  return null;
+}
+// Chart value at one height (200 to 5000 ft) and temperature (-50 to +10 C): bilinear in height and temperature.
+function capAt(hh, t) {
+  let k = 0;
+  while (k < CAP_T.length - 2 && t < CAP_T[k + 1]) k++;
+  const tu = CAP_T[k], tl = CAP_T[k + 1];
+  const upper = capRow(String(tu), hh), lower = capRow(String(tl), hh);
+  if (upper === null) return t > 0 ? 0 : lower;
+  const w = (tu - t) / (tu - tl);
+  return upper + (lower - upper) * w;
+}
+// Returns { corr, flag }.
+// flag: 'warm' above +10 C, 'cold' below -50 C, 'low' under 200 ft (200 ft column used),
+// 'high' above 5000 ft: the 5000 ft figure (X) plus the extra height at the rate between the 1500 and 2000 ft columns (Y).
+function capgenCorrection(h, t) {
+  if (!(h > 0)) return { corr: 0, flag: '' };
+  if (t > 10) return { corr: 0, flag: 'warm' };
+  if (t < -50) return { corr: NaN, flag: 'cold' };
+  if (h > 5000) {
+    const x = capAt(5000, t);
+    const rate = (capAt(2000, t) - capAt(1500, t)) / 500;
+    return { corr: x + (h - 5000) * rate, flag: 'high' };
+  }
+  const hh = Math.max(h, 200);
+  return { corr: capAt(hh, t), flag: h < 200 ? 'low' : '' };
+}
+// Indicated altitude: an MDA/DA rounds up to the next 10 ft, any other altitude to the next 100 ft.
+function capgenIndicated(pubFt, corr, isMda) {
+  const step = isMda ? 10 : 100;
+  return Math.ceil((pubFt + corr) / step - 1e-9) * step;
+}
+
+const toC = (t, u) => u === 'F' ? (t - 32) * 5 / 9 : t;
+const fromC = (t, u) => u === 'F' ? t * 9 / 5 + 32 : t;
+// Corrected (indicated) altitude for one published altitude in ft. Returns { add, fin, flags } or null when it cannot be worked out.
+function correctAlt(aFt, isMda, c) {
+  const H = aFt - c.hssFt;
+  if (!(H > 0)) return { add: 0, fin: aFt, flags: ['low0'] };
+  let corr, flags = [];
+  if (c.method === 'capgen') {
+    const r = capgenCorrection(H, c.tC);
+    if (r.flag) flags.push(r.flag);
+    corr = r.corr;
+    if (!Number.isFinite(corr)) return { add: NaN, fin: NaN, flags: flags };
+    if (corr === 0) return { add: 0, fin: aFt, flags: flags };
+    const ind = capgenIndicated(aFt, corr, isMda);
+    return { add: ind - aFt, fin: ind, flags: flags };
+  }
+  // "0 °C" rule: below 0 °C, or below +10 °C when the altitude is 1 000 ft or more above the altimeter source
+  const need = c.thr === 'zero' ? (c.tC < 0 || (H >= 1000 && c.tC < 10)) : c.below;
+  if (!need) return { add: 0, fin: aFt, flags: flags };
+  corr = c.method === 'accurate' ? accurateCorrection(H, c.tC, c.elevFt) : simplifiedCorrection(H, c.tC, c.elevFt, c.hssFt);
+  if (!Number.isFinite(corr)) return { add: NaN, fin: NaN, flags: ['unsolved'] };
+  const add = Math.round(corr);
+  if (c.method === 'accurate' && aFt > 36000) flags.push('over36');
+  if (c.method === 'simplified' && (c.elevFt > 10000 || H > 5000)) flags.push('simprange');
+  return { add: add, fin: aFt + add, flags: flags };
+}
+// ---- end cold weather
+
+// True height above the altimeter source when flying an indicated height Hind on a cold day (inverse of the TC Accurate correction).
+function trueFromIndicated(Hind, c) {
+  if (!c || !c.coldISA || !(Hind > 0)) return Hind;
+  let k = 0;
+  for (let i = 0; i < 50; i++) {
+    const nk = accurateCorrection(Math.max(Hind - k, 0), c.tC, c.elevFt);
+    if (!Number.isFinite(nk)) return Hind;
+    if (Math.abs(nk - k) < 0.01) { k = nk; break; }
+    k = nk;
+  }
+  return Hind - Math.max(k, 0);
+}
+
+// ======================= rendering the inputs =======================
+const fixBody = $('fixRows'), tBody = $('tRows'), msaBody = $('msaRows');
+function roleOpts(sel) { return ROLES.map(([v, t]) => '<option value="' + v + '"' + (v === sel ? ' selected' : '') + '>' + t + '</option>').join(''); }
+function buildFixes() {
+  fixBody.innerHTML = '';
+  state.fixes.forEach((f, i) => {
+    const tr = document.createElement('tr');
+    tr.innerHTML =
+      '<td class="wide" data-l="Fix"><input class="in txt" data-k="n" autocomplete="off" placeholder="Fix" aria-label="Fix name"></td>' +
+      '<td data-l="Role"><select class="in" data-k="r" aria-label="Role of the fix">' + roleOpts(f.r) + '</select></td>' +
+      '<td class="num" data-l="Published ft"><input class="in al" data-k="a" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="Published altitude, feet"></td>' +
+      '<td class="num" data-l="Dist NM"><input class="in al" data-k="d" inputmode="decimal" autocomplete="off" placeholder="' + (i === 0 ? 'from thr' : '0.0') + '" aria-label="Distance from the ' + (i === 0 ? 'threshold' : 'fix before') + ', NM"></td>' +
+      '<td class="num" data-l="Cold corr."><span class="out" data-o="cor">—</span></td>' +
+      '<td class="num np-col" data-l="Cross at"><span class="out" data-o="x">—</span></td>' +
+      '<td class="del"><button type="button" class="x" aria-label="Remove fix"' + (state.fixes.length <= 1 ? ' disabled' : '') + '>×</button></td>';
+    ['n', 'a', 'd'].forEach(k => { tr.querySelector('[data-k="' + k + '"]').value = f[k]; });
+    tr.querySelectorAll('input').forEach(inp => inp.addEventListener('input', () => { f[inp.dataset.k] = inp.value; changed(); }));
+    tr.querySelector('select').addEventListener('change', e => {
+      f.r = e.target.value;
+      if (f.r === 'FAF') state.fixes.forEach(o => { if (o !== f && o.r === 'FAF') o.r = ''; });
+      buildFixes(); changed();
+    });
+    tr.querySelector('.x').addEventListener('click', () => { if (state.fixes.length > 1) { state.fixes.splice(i, 1); buildFixes(); changed(); } });
+    fixBody.appendChild(tr);
+  });
+}
+function buildT() {
+  tBody.innerHTML = '';
+  state.t.forEach((f, i) => {
+    const tr = document.createElement('tr');
+    tr.innerHTML =
+      '<td data-l="Side"><b>' + (i ? 'Right' : 'Left') + '</b></td>' +
+      '<td data-l="Fix"><input class="in txt" data-k="n" autocomplete="off" placeholder="IAF" aria-label="' + (i ? 'Right' : 'Left') + ' T fix name"></td>' +
+      '<td class="num" data-l="Published ft"><input class="in al" data-k="a" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="Published altitude, feet"></td>' +
+      '<td class="num" data-l="To IF NM"><input class="in al" data-k="d" inputmode="decimal" autocomplete="off" placeholder="0.0" aria-label="Distance to the IF, NM"></td>' +
+      '<td class="num" data-l="Cold corr."><span class="out" data-o="cor">—</span></td>';
+    ['n', 'a', 'd'].forEach(k => { const e = tr.querySelector('[data-k="' + k + '"]'); e.value = f[k]; e.addEventListener('input', () => { f[k] = e.value; changed(); }); });
+    tBody.appendChild(tr);
+  });
+}
+function buildMsa() {
+  msaBody.innerHTML = '';
+  state.msa.forEach((m, i) => {
+    const tr = document.createElement('tr');
+    tr.innerHTML =
+      '<td data-l="Sector"><input class="in txt" data-k="s" autocomplete="off" placeholder="e.g. 360°–090°" aria-label="Sector"></td>' +
+      '<td class="num" data-l="Published ft"><input class="in al" data-k="a" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="Sector altitude, feet"></td>' +
+      '<td class="num" data-l="Cold corr."><span class="out" data-o="cor">—</span></td>' +
+      '<td class="del"><button type="button" class="x" aria-label="Remove sector">×</button></td>';
+    ['s', 'a'].forEach(k => { const e = tr.querySelector('[data-k="' + k + '"]'); e.value = m[k]; e.addEventListener('input', () => { m[k] = e.value; changed(); }); });
+    tr.querySelector('.x').addEventListener('click', () => { state.msa.splice(i, 1); buildMsa(); changed(); });
+    msaBody.appendChild(tr);
+  });
+  $('addMsa').hidden = state.msa.length >= 8;
+}
+const TOP = ['appr', 'tdze', 'mins', 'gpa', 'tch', 'vtemp', 'aeroElev', 'temp'];
+function loadAll() {
+  TOP.forEach(k => { $(k).value = state[k]; });
+  buildFixes(); buildT(); buildMsa(); syncSegs();
+}
+function syncSegs() {
+  document.querySelectorAll('[data-seg]').forEach(g => g.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(state[g.dataset.seg] === b.dataset.v))));
+  document.querySelectorAll('[data-unit="temp"]').forEach(e => { e.textContent = '°' + state.tU; });
+}
+function changed() { save(); update(); }
+
+TOP.forEach(k => $(k).addEventListener('input', () => { state[k] = $(k).value; changed(); }));
+document.querySelectorAll('[data-seg] button').forEach(b => b.addEventListener('click', () => {
+  const k = b.closest('[data-seg]').dataset.seg, v = b.dataset.v;
+  if (state[k] === v) return;
+  if (k === 'tU') { const t = num(state.temp); if (Number.isFinite(t)) { state.temp = String(Math.round(fromC(toC(t, state.tU), v) * 10) / 10); $('temp').value = state.temp; } }
+  state[k] = v; syncSegs(); changed();
+}));
+$('signBtn').addEventListener('click', () => {
+  let v = $('temp').value.trim().replace(MINUS, '-');
+  v = v.startsWith('-') ? v.slice(1) : '-' + v;
+  $('temp').value = v; state.temp = v; changed();
+});
+$('addFix').addEventListener('click', () => { state.fixes.push(blankFix('')); buildFixes(); changed(); const ins = fixBody.querySelectorAll('[data-k="n"]'); ins[ins.length - 1].focus(); });
+$('addMsa').addEventListener('click', () => { state.msa.push({ s: '', a: '' }); buildMsa(); changed(); });
+
+// ======================= calculation =======================
+let last = null;   // the latest results, for the report
+function update() {
+  const T = TYPES[state.type];
+  const isNP = !T.path;
+  const set = (id, html) => { $(id).innerHTML = html; };
+  const warns = [];
+  const tdze = num(state.tdze);
+  const aeroIn = num(state.aeroElev);
+  const aero = Number.isFinite(aeroIn) ? aeroIn : tdze;
+  const tIn = num(state.temp);
+  const pubMins = num(state.mins);
+
+  // labels that follow the type
+  document.querySelectorAll('.path-only').forEach(e => e.hidden = isNP);
+  document.querySelectorAll('.vnav-only').forEach(e => e.hidden = T.path !== 'baro');
+  document.querySelectorAll('.np-only, .np-col').forEach(e => e.hidden = !isNP);
+  $('l-mins').textContent = T.mins; $('r-minslbl').textContent = T.mins + ' today';
+  $('mins').placeholder = T.mins === 'DA' ? 'e.g. 1333' : 'e.g. 1500';
+  $('resTitle').textContent = isNP ? 'SCDA' : (T.path === 'baro' ? 'Glide path (baro-VNAV)' : 'Glide path intercept');
+  $('resNP').hidden = !isNP; $('resGP').hidden = isNP;
+  $('thrField').hidden = state.method === 'capgen';
+  const tag = $('apprTag'); tag.textContent = (state.appr || '').trim() ? state.appr.trim() + ' · ' + T.name : T.name; tag.hidden = false;
+
+  // ---- cold weather
+  const pill = $('pill');
+  let cx = null;
+  ['r-isa', 'r-dev', 'r-mins'].forEach(id => set(id, '—'));
+  const cwFlags = new Set();
+  if (Number.isFinite(aero) && Number.isFinite(tIn)) {
+    const tC = toC(tIn, state.tU), isaC = 15 - L0 * aero;
+    const below = state.thr === 'isa' ? tC < isaC : tC < 10;
+    cx = { method: state.method, thr: state.thr, tC: tC, isaC: isaC, elevFt: aero, hssFt: aero, below: below, coldISA: tC < isaC };
+    const dT = n => fmtDec(n, 1).replace(/\.0$/, '');
+    set('r-isa', dT(fromC(isaC, state.tU)) + ' <small>°' + state.tU + '</small>');
+    const dv = tC - isaC; set('r-dev', (dv > 0 ? '+' : '') + dT(state.tU === 'F' ? dv * 9 / 5 : dv) + '°');
+    if (state.method === 'capgen') {
+      if (tC > 10) { pill.className = 'pill'; pill.textContent = 'No correction · above +10 °C'; }
+      else if (tC < -50) { pill.className = 'pill'; pill.textContent = 'Colder than the CAP GEN chart (−50 °C)'; }
+      else { pill.className = 'pill on'; pill.textContent = 'CAP GEN · correction applied'; }
+    } else {
+      const wh = state.thr === 'isa' ? 'ISA' : '0 °C';
+      pill.className = 'pill ' + (below ? 'on' : ''); pill.textContent = below ? 'Correction applied · below ' + wh : 'No correction · not below ' + wh;
+    }
+  } else { pill.className = 'pill'; pill.textContent = Number.isFinite(aero) ? 'Enter the temperature' : 'Enter the TDZE and the temperature'; }
+  const cor = (a, isM) => { if (!cx || !Number.isFinite(a)) return null; const r = correctAlt(a, isM, cx); r.flags.forEach(f => cwFlags.add(f)); return r; };
+  const shown = (r, a) => (r && Number.isFinite(r.fin)) ? r.fin : NaN;
+  const corHtml = (r, a) => {
+    if (!Number.isFinite(a)) return '—';
+    if (!r) return '<span class="out dim">' + fmtInt(a) + '</span>';
+    if (!Number.isFinite(r.fin)) return '—';
+    return r.add ? '<span class="out cold">' + fmtInt(r.fin) + '</span>' : '<span class="out dim">' + fmtInt(r.fin) + '</span>';
+  };
+
+  // ---- fixes
+  const fx = state.fixes.map(f => ({ n: f.n.trim(), r: f.r, a: num(f.a), d: num(f.d) }));
+  const fixCor = fx.map(f => cor(f.a, false));
+  const fixTrs = Array.from(fixBody.children);
+  fixTrs.forEach((tr, i) => { tr.querySelector('[data-o="cor"]').innerHTML = corHtml(fixCor[i], fx[i].a); tr.querySelector('[data-o="x"]').textContent = '—'; });
+  let cum = 0, cumOk = true;
+  const dist = fx.map(f => { if (Number.isFinite(f.d) && f.d >= 0) cum += f.d; else if (Number.isFinite(f.a)) cumOk = false; return cumOk ? cum : NaN; });
+  const fafIdx = fx.findIndex(f => f.r === 'FAF');
+  const label = i => fx[i].n || (fx[i].r ? ROLES.find(r => r[0] === fx[i].r)[1] : 'Fix ' + (i + 1));
+
+  // ---- T fixes and sectors
+  const tf = state.t.map(f => ({ n: f.n.trim(), a: num(f.a), d: num(f.d) }));
+  const tCor = tf.map(f => cor(f.a, false));
+  Array.from(tBody.children).forEach((tr, i) => { tr.querySelector('[data-o="cor"]').innerHTML = corHtml(tCor[i], tf[i].a); });
+  const ms = state.msa.map(m => ({ s: m.s.trim(), a: num(m.a) }));
+  const msCor = ms.map(m => cor(m.a, false));
+  Array.from(msaBody.children).forEach((tr, i) => { tr.querySelector('[data-o="cor"]').innerHTML = corHtml(msCor[i], ms[i].a); });
+
+  // ---- minimums
+  const minsCor = cor(pubMins, true);
+  if (Number.isFinite(pubMins)) set('r-mins', minsCor && Number.isFinite(minsCor.fin) ? fmtInt(minsCor.fin) + ' <small>ft' + (minsCor.add ? ' (+' + fmtInt(minsCor.add) + ')' : '') + '</small>' : fmtInt(pubMins) + ' <small>ft</small>');
+
+  const R = { T: T, isNP: isNP, tdze: tdze, aero: aero, cx: cx, fx: fx, fixCor: fixCor, dist: dist, fafIdx: fafIdx, label: label, tf: tf, tCor: tCor, ms: ms, msCor: msCor, pubMins: pubMins, minsCor: minsCor, warns: warns };
+  $('rates').innerHTML = '';
+  ['np-ang', 'np-grad', 'np-ratio', 'np-tod', 'np-mda', 'gp-alt', 'gp-pub', 'gp-cor', 'gp-unc', 'gp-vnav'].forEach(id => set(id, '—'));
+  let grad = NaN;
+
+  if (!Number.isFinite(tdze)) warns.push('Enter the TDZE.');
+  else if (isNP) {
+    // ---- SCDA through the step-down fixes to the FAF
+    let lastIdx = fafIdx;
+    if (lastIdx < 0) { const o = fx.findIndex(f => f.r === 'IF' || f.r === 'IAF'); lastIdx = (o < 0 ? fx.length : o) - 1; warns.push('Mark the FAF. Until then the SCDA uses every fix inside the IF.'); }
+    const useCorr = state.use === 'corr' && cx;
+    if (state.use === 'corr' && !cx) warns.push('Enter the temperature to build the SCDA from corrected altitudes. Published altitudes are used until then.');
+    const pick = i => (useCorr && fixCor[i] && Number.isFinite(fixCor[i].fin)) ? fixCor[i].fin : fx[i].a;
+    const rows = [];
+    for (let i = 0; i <= lastIdx; i++) rows.push({ a: pick(i), d: fx[i].d });
+    const tod = lastIdx >= 0 ? rows[lastIdx].a : NaN;
+    const res = rows.length ? profile(rows, tdze, 50, tod) : null;
+    const effMins = (useCorr && minsCor && Number.isFinite(minsCor.fin)) ? minsCor.fin : pubMins;
+    R.np = res; R.npLast = lastIdx; R.npRows = rows; R.effMins = effMins; R.useCorr = !!useCorr;
+    if (res && res.bad) warns.push('Every fix altitude is at or below 50 ft over the TDZE, so there is no descent to calculate.');
+    else if (res) {
+      grad = res.grad;
+      set('np-ang', fmtDec(res.angle, 2) + '°');
+      set('np-grad', fmtInt(res.grad) + ' <small>ft/NM</small>');
+      set('np-ratio', fmtDec(res.grad / 60, 2) + ' <small>× kt = fpm</small>');
+      if (Number.isFinite(res.todDist)) {
+        const after = res.toThr[lastIdx] - res.todDist;
+        set('np-tod', fmtNM(res.todDist) + ' <small>NM from thr</small><span class="sub2">' + (after > 0.05 ? fmtNM(after) + ' NM after the ' + (fafIdx >= 0 ? 'FAF' : label(lastIdx)) : 'at the ' + (fafIdx >= 0 ? 'FAF' : label(lastIdx))) + '</span>');
+      }
+      if (Number.isFinite(effMins)) {
+        if (effMins > res.end) set('np-mda', fmtNM((effMins - res.end) / res.grad) + ' <small>NM from thr</small>');
+        else warns.push('The MDA is at or below 50 ft over the TDZE.');
+      }
+      for (let i = 0; i <= lastIdx; i++) {
+        if (!Number.isFinite(rows[i].a)) continue;
+        const disp = i === lastIdx ? tod : (res.path[i] === tod ? tod : res.path[i] + BUFFER);
+        fixTrs[i].querySelector('[data-o="x"]').textContent = fmtInt(disp);
+        if (Math.round(res.path[i] - rows[i].a) < 0) warns.push(label(i) + ': the path is ' + fmtInt(rows[i].a - res.path[i]) + ' ft below the fix altitude. Check the altitude and the distance.');
+      }
+    } else if (rows.some(r => Number.isFinite(r.a))) warns.push('Enter the distance for every fix out to the ' + (fafIdx >= 0 ? 'FAF' : 'last fix') + '.');
+  } else {
+    // ---- glide path intercept
+    const gpaIn = num(state.gpa), tchIn = num(state.tch);
+    const gpa = Number.isFinite(gpaIn) && gpaIn > 0 ? gpaIn : 3, tch = Number.isFinite(tchIn) ? tchIn : 50;
+    grad = Math.tan(gpa * Math.PI / 180) * FT_PER_NM;
+    const iIdx = fafIdx >= 0 ? fafIdx : fx.findIndex(f => Number.isFinite(f.a));
+    if (fafIdx < 0) warns.push('Mark the FAF. The glide path intercept uses its altitude.');
+    const base = tdze + tch;
+    const dAt = alt => (alt - base) / grad;
+    R.gp = { gpa: gpa, tch: tch, grad: grad, base: base, iIdx: iIdx };
+    if (iIdx >= 0 && Number.isFinite(fx[iIdx].a)) {
+      const ia = fx[iIdx].a, fafD = dist[iIdx];
+      const rel = d => Number.isFinite(fafD) ? (Math.abs(d - fafD) < 0.05 ? 'at the FAF' : fmtNM(Math.abs(d - fafD)) + ' NM ' + (d > fafD ? 'before' : 'inside') + ' the FAF') : '';
+      const tile = d => fmtNM(d) + ' <small>NM from thr</small>' + (rel(d) ? '<span class="sub2">' + rel(d) + '</span>' : '');
+      const dPub = dAt(ia);
+      R.gp.ia = ia; R.gp.dPub = dPub; R.gp.fafD = fafD;
+      set('gp-alt', fmtInt(ia) + ' <small>ft</small>' + (fixCor[iIdx] && fixCor[iIdx].add ? '<span class="sub2">today ' + fmtInt(fixCor[iIdx].fin) + ' ft</span>' : ''));
+      if (dPub > 0) set('gp-pub', tile(dPub)); else warns.push('The intercept altitude is below the glide path at the threshold. Check the TDZE, TCH and FAF altitude.');
+      if (T.path === 'geo' && cx && dPub > 0) {
+        const trueAt = ind => aero + trueFromIndicated(ind - aero, cx);
+        const corAlt = fixCor[iIdx] && Number.isFinite(fixCor[iIdx].fin) ? fixCor[iIdx].fin : ia;
+        const dCor = dAt(trueAt(corAlt)), dUnc = dAt(trueAt(ia));
+        R.gp.dCor = dCor; R.gp.dUnc = dUnc; R.gp.corAlt = corAlt;
+        set('gp-cor', tile(dCor) + '<span class="sub2">flying ' + fmtInt(corAlt) + ' ft</span>');
+        set('gp-unc', tile(dUnc) + '<span class="sub2">flying ' + fmtInt(ia) + ' ft</span>');
+        if (Number.isFinite(fafD) && dUnc < fafD - 0.05 && fixCor[iIdx] && fixCor[iIdx].add) warns.push('Flown at the published ' + fmtInt(ia) + ' ft today, the glide path is met ' + fmtNM(fafD - dUnc) + ' NM inside the FAF. Fly the corrected altitude.');
+      }
+      if (T.path === 'geo' && !cx) { set('gp-cor', '<small>enter the temperature</small>'); set('gp-unc', '<small>enter the temperature</small>'); }
+    } else warns.push('Enter the FAF altitude.');
+    if (T.path === 'baro') {
+      if (cx) {
+        const ang = Math.atan(Math.tan(gpa * Math.PI / 180) * (273.15 + cx.tC) / (273.15 + cx.isaC)) * 180 / Math.PI;
+        R.gp.vAng = ang;
+        set('gp-vnav', fmtDec(ang, 2) + '°<span class="sub2">' + (cx.coldISA ? 'flatter and lower than ' : 'about ') + fmtDec(gpa, 2) + '° (estimate)</span>');
+      }
+      const lim = num(state.vtemp);
+      if (cx && Number.isFinite(lim) && cx.tC < lim) warns.push('Below the baro-VNAV temperature limit on the chart (' + fmtDec(lim, 0) + ' °C). Use the LNAV minimums, or temperature compensation if the aircraft has it.');
+      if (cx && !Number.isFinite(lim)) warns.push('Enter the chart\'s baro-VNAV temperature limit to check it.');
+    }
+  }
+  if (Number.isFinite(grad) && grad > 0) $('rates').innerHTML = SPEEDS.map(s => '<div class="rate"><span class="gs">' + s + ' KT</span><span class="fpm">' + fmtInt(rateFpm(grad, s)) + '</span></div>').join('');
+  R.grad = grad;
+
+  const fl = { low0: 'An altitude is at or below the aerodrome elevation, so no correction is added to it.', low: 'An altitude is under 200 ft above the aerodrome. The 200 ft column of the chart is used.', high: 'An altitude is more than 5 000 ft above the aerodrome. The chart\'s 5 000 ft figure is used, plus the extra height at the rate between its 1 500 and 2 000 ft columns.', cold: 'Colder than −50 °C, the coldest temperature on the CAP GEN chart. Use TC Accurate instead.', unsolved: 'TC Accurate cannot be solved for an altitude this high. Check the values.', over36: 'TC Accurate is valid to 36 000 ft.', simprange: 'Outside the range where TC Simplified is within 5% of TC Accurate. Use TC Accurate.' };
+  cwFlags.forEach(f => { if (fl[f]) warns.push(fl[f]); });
+  const w = $('warn'); w.innerHTML = '';
+  warns.forEach(t => { const p = document.createElement('p'); p.textContent = t; w.appendChild(p); });
+  last = R;
+  drawDiagram(R);
+}
+
+// ======================= side view =======================
+function drawDiagram(R) {
+  const el = $('diagram');
+  const pts = R.fx.map((f, i) => ({ d: R.dist[i], a: f.a, c: R.fixCor[i] && R.fixCor[i].add ? R.fixCor[i].fin : NaN, name: R.label(i), faf: i === R.fafIdx })).filter(p => Number.isFinite(p.d) && Number.isFinite(p.a));
+  if (!Number.isFinite(R.tdze) || !pts.length) { el.hidden = true; return; }
+  const W = 800, H = 370, L = 62, Rm = 22, T = 34, B = (R.isNP ? 40 : 86), pw = W - L - Rm, ph = H - T - B;
+  const ds = pts.map(p => p.d);
+  const gp = R.gp || {};
+  [gp.dPub, gp.dCor, gp.dUnc].forEach(d => { if (Number.isFinite(d)) ds.push(d); });
+  const xMax = Math.max(...ds, 1) * 1.08;
+  const ys = [R.tdze].concat(pts.map(p => p.a), pts.map(p => p.c), [R.pubMins, R.minsCor && R.minsCor.fin]).filter(Number.isFinite);
+  const lo0 = Math.min(...ys), hi0 = Math.max(...ys), span = Math.max(hi0 - lo0, 200);
+  const yLo = lo0 - span * .08, yHi = hi0 + span * .16;
+  const X = d => L + d / xMax * pw, Y = a => T + ph - (a - yLo) / (yHi - yLo) * ph;
+  const f = n => fmtInt(n);
+  let s = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Side view of the approach">';
+  // grid and axis
+  const step = xMax > 16 ? 4 : xMax > 8 ? 2 : 1;
+  for (let d = 0; d <= xMax; d += step) s += '<line x1="' + X(d) + '" y1="' + T + '" x2="' + X(d) + '" y2="' + (T + ph) + '" stroke="var(--rule)" stroke-width="1"/><text x="' + X(d) + '" y="' + (T + ph + 18) + '" text-anchor="middle" class="t-muted">' + d + '</text>';
+  s += '<text x="' + L + '" y="' + (T - 14) + '" class="t-muted">NM from threshold →  ·  altitudes in ft</text>';
+  s += '<rect x="' + L + '" y="' + Y(R.tdze) + '" width="' + pw + '" height="' + (T + ph - Y(R.tdze)) + '" fill="var(--terrain)"/>';
+  s += '<line x1="' + L + '" y1="' + Y(R.tdze) + '" x2="' + (L + pw) + '" y2="' + Y(R.tdze) + '" stroke="var(--terrain-line)" stroke-width="1.5"/>';
+  s += '<line x1="' + (L - 30) + '" y1="' + Y(R.tdze) + '" x2="' + L + '" y2="' + Y(R.tdze) + '" stroke="var(--ink)" stroke-width="6"/>';
+  s += '<text x="' + (L + 4) + '" y="' + (Y(R.tdze) + 13) + '" class="t-muted">TDZE ' + f(R.tdze) + '</text>';
+  // minimums line
+  const mAlt = R.minsCor && Number.isFinite(R.minsCor.fin) ? R.minsCor.fin : R.pubMins;
+  if (Number.isFinite(mAlt)) s += '<line x1="' + L + '" y1="' + Y(mAlt) + '" x2="' + (L + pw) + '" y2="' + Y(mAlt) + '" stroke="var(--label)" stroke-width="1.5" stroke-dasharray="7 5"/><text x="' + (L + pw - 4) + '" y="' + (Y(mAlt) - 6) + '" text-anchor="end" class="t-lab">' + R.T.mins + ' ' + f(mAlt) + '</text>';
+  // path
+  if (R.isNP && R.np && !R.np.bad) {
+    const np = R.np, d1 = Number.isFinite(np.todDist) ? np.todDist : np.toThr[R.npLast];
+    const a1 = np.end + np.grad * d1;
+    let p = 'M' + X(0) + ' ' + Y(np.end) + ' L' + X(d1) + ' ' + Y(a1);
+    const outer = Math.max(...pts.map(q => q.d));
+    if (outer > d1) p += ' L' + X(outer) + ' ' + Y(a1);
+    s += '<path d="' + p + '" fill="none" stroke="var(--ink)" stroke-width="3"/>';
+    s += '<text x="' + (X(d1 / 2) + 6) + '" y="' + (Y(np.end + np.grad * d1 / 2) + 22) + '" class="t-lab">' + fmtDec(np.angle, 2) + '°</text>';
+    if (Number.isFinite(np.todDist)) s += '<circle cx="' + X(d1) + '" cy="' + Y(a1) + '" r="5" fill="var(--label)"/><text x="' + X(d1) + '" y="' + (Y(a1) - 26) + '" text-anchor="middle" class="t-lab">Descend ' + fmtNM(d1) + '</text>';
+  } else if (!R.isNP && gp.grad) {
+    const dEnd = xMax;
+    s += '<line x1="' + X(0) + '" y1="' + Y(gp.base) + '" x2="' + X(dEnd) + '" y2="' + Y(gp.base + gp.grad * dEnd) + '" stroke="var(--ink)" stroke-width="3"/>';
+    s += '<text x="' + (X(dEnd * .3) + 8) + '" y="' + (Y(gp.base + gp.grad * dEnd * .3) + 24) + '" class="t-lab">' + fmtDec(gp.gpa, 2) + '°</text>';
+    const mark = (d, cls, txt, dy) => { if (!Number.isFinite(d) || d <= 0) return; const a = gp.base + gp.grad * d; s += '<line x1="' + X(d) + '" y1="' + Y(a) + '" x2="' + X(d) + '" y2="' + (T + ph) + '" stroke="currentColor" class="' + cls + '" style="stroke:var(' + (cls === 't-red' ? '--crit' : cls === 't-cold' ? '--accent' : '--label') + ')" stroke-dasharray="2 4"/><circle cx="' + X(d) + '" cy="' + Y(a) + '" r="5.5" style="fill:var(' + (cls === 't-red' ? '--crit' : cls === 't-cold' ? '--accent' : '--label') + ')"/><text x="' + X(d) + '" y="' + (T + ph + 38 + dy) + '" text-anchor="middle" class="' + cls + '">' + txt + '</text>'; };
+    mark(gp.dPub, 't-lab', 'Published ' + fmtNM(gp.dPub), 0);
+    mark(gp.dCor, 't-cold', 'Corrected ' + fmtNM(gp.dCor), 16);
+    mark(gp.dUnc, 't-red', 'Uncorrected ' + fmtNM(gp.dUnc), 32);
+  }
+  // fixes
+  pts.forEach(p => {
+    s += '<line x1="' + X(p.d) + '" y1="' + Y(p.a) + '" x2="' + X(p.d) + '" y2="' + Y(R.tdze) + '" stroke="var(--muted)" stroke-dasharray="3 4"/>';
+    if (Number.isFinite(p.c)) s += '<line x1="' + X(p.d) + '" y1="' + Y(p.a) + '" x2="' + X(p.d) + '" y2="' + Y(p.c) + '" style="stroke:var(--accent)" stroke-width="2"/><path d="M' + (X(p.d) - 6) + ' ' + Y(p.c) + ' l6 -6 l6 6 l-6 6 z" style="fill:var(--accent)"/><text x="' + (X(p.d) + 9) + '" y="' + (Y(p.c) + 5) + '" class="t-muted" style="fill:var(--accent)">' + f(p.c) + '</text>';
+    s += '<circle cx="' + X(p.d) + '" cy="' + Y(p.a) + '" r="5" fill="var(--surface)" stroke="var(--ink)" stroke-width="2"/>';
+    s += '<text x="' + X(p.d) + '" y="' + (Y(Number.isFinite(p.c) ? Math.max(p.a, p.c) : p.a) - 12) + '" text-anchor="middle" class="t-name">' + esc(p.name) + (p.faf && p.name !== 'FAF' ? ' (FAF)' : '') + '</text>';
+    s += '<text x="' + (X(p.d) - 8) + '" y="' + (Y(p.a) + 18) + '" text-anchor="end" class="t-muted">' + f(p.a) + '</text>';
+  });
+  s += '</svg>';
+  el.innerHTML = s; el.hidden = false;
+}
+
+// ======================= report =======================
+function buildReport() {
+  const R = last, L = [], now = new Date(), d2 = n => String(n).padStart(2, '0');
+  const pad = (v, w) => String(v).padEnd(w), padL = (v, w) => String(v).padStart(w);
+  const txt = id => { const c = $(id).cloneNode(true); c.querySelectorAll('.sub2').forEach(e => { e.textContent = ' · ' + e.textContent; }); return c.textContent.replace(/\s+/g, ' ').trim(); };
+  const cv = (r, a) => !Number.isFinite(a) ? '' : (r && Number.isFinite(r.fin) ? fmtInt(r.fin) : fmtInt(a));
+  L.push('APPROACH CALCULATOR');
+  L.push('Approach: ' + ((state.appr || '').trim() || '-') + '  (' + R.T.name + ')');
+  L.push('Date: ' + now.getFullYear() + '-' + d2(now.getMonth() + 1) + '-' + d2(now.getDate()) + ' ' + d2(now.getHours()) + ':' + d2(now.getMinutes()));
+  L.push('');
+  L.push('TDZE ' + (state.tdze || '-') + ' ft   Aerodrome ' + (state.aeroElev || state.tdze || '-') + ' ft   ' + R.T.mins + ' ' + (state.mins || '-') + ' ft');
+  if (!R.isNP) L.push('Glide path ' + fmtDec(R.gp.gpa, 2) + ' deg   TCH ' + R.gp.tch + ' ft' + (R.T.path === 'baro' && state.vtemp ? '   Baro-VNAV limit ' + state.vtemp + ' C' : ''));
+  L.push('Temperature ' + (state.temp ? state.temp + ' ' + state.tU : '-') + '   Method ' + { capgen: 'CAP GEN', accurate: 'TC Accurate', simplified: 'TC Simplified' }[state.method] + '   ISA ' + txt('r-isa') + '   Deviation ' + txt('r-dev'));
+  L.push(R.T.mins + ' today: ' + txt('r-mins'));
+  L.push('');
+  L.push(pad('FIX', 16) + pad('ROLE', 10) + padL('PUB FT', 8) + padL('DIST', 7) + padL('TODAY', 8) + (R.isNP ? padL('CROSS', 8) : ''));
+  Array.from(fixBody.children).forEach((tr, i) => {
+    const f = R.fx[i]; if (!f.n && !Number.isFinite(f.a)) return;
+    L.push(pad(R.label(i).slice(0, 15), 16) + pad(f.r || '', 10) + padL(Number.isFinite(f.a) ? fmtInt(f.a) : '', 8) + padL(Number.isFinite(f.d) ? fmtNM(f.d) : '', 7) + padL(cv(R.fixCor[i], f.a), 8) + (R.isNP ? padL(tr.querySelector('[data-o="x"]').textContent.replace('—', ''), 8) : ''));
+  });
+  const tl = R.tf.map((f, i) => Number.isFinite(f.a) ? '  ' + (i ? 'Right' : 'Left') + ' ' + (f.n || 'IAF') + ': ' + fmtInt(f.a) + ' ft, ' + (Number.isFinite(f.d) ? fmtNM(f.d) + ' NM to IF, ' : '') + 'today ' + cv(R.tCor[i], f.a) + ' ft' : '').filter(Boolean);
+  if (tl.length) { L.push(''); L.push('T FIXES'); tl.forEach(x => L.push(x)); }
+  const sl = R.ms.map((m, i) => Number.isFinite(m.a) ? '  ' + (m.s || 'Sector ' + (i + 1)) + ': ' + fmtInt(m.a) + ' ft, today ' + cv(R.msCor[i], m.a) + ' ft' : '').filter(Boolean);
+  if (sl.length) { L.push(''); L.push('SECTOR ALTITUDES'); sl.forEach(x => L.push(x)); }
+  L.push('');
+  if (R.isNP) {
+    L.push('SCDA (' + (R.useCorr ? 'corrected' : 'published') + ' altitudes)');
+    L.push('  Angle ' + txt('np-ang') + '   Gradient ' + txt('np-grad') + '   Ratio ' + txt('np-ratio'));
+    L.push('  Start descent ' + txt('np-tod') + '   MDA reached ' + txt('np-mda'));
+  } else {
+    L.push('GLIDE PATH INTERCEPT');
+    L.push('  Intercept altitude ' + txt('gp-alt'));
+    L.push('  Published: ' + txt('gp-pub'));
+    if (R.T.path === 'geo') { L.push('  Corrected altitude: ' + txt('gp-cor')); L.push('  Uncorrected today: ' + txt('gp-unc')); }
+    else L.push('  Baro-VNAV path today: ' + txt('gp-vnav'));
+  }
+  const rt = Array.from($('rates').children).map(e => e.textContent.replace(/(\d) KT/, '$1 kt ')).join('  ');
+  if (rt) L.push('  Rate of descent (ft/min): ' + rt);
+  const w = Array.from($('warn').querySelectorAll('p')).map(p => p.textContent.trim());
+  if (w.length) { L.push(''); L.push('NOTES'); w.forEach(x => L.push('- ' + x)); }
+  L.push('');
+  L.push('Planning aid: CAP GEN altitude correction chart, AC 500-020, AC 700-028. Verify against the approach chart and approved sources. The pilot in command remains responsible.');
+  return L.join('\r\n') + '\r\n';
+}
+$('exportBtn').addEventListener('click', async () => {
+  const msg = $('exportMsg'), box = $('exportText'), text = buildReport();
+  const name = ((state.appr || 'approach').trim().replace(/[^\w\- ]+/g, '').replace(/\s+/g, '-') || 'approach') + '.txt';
+  msg.textContent = ''; box.hidden = true;
+  try {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' })); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    msg.textContent = 'Saved ' + name;
+  } catch (e) { box.value = text; box.hidden = false; msg.textContent = 'Could not save a file here. Copy the text below.'; }
+});
+$('emailBtn').addEventListener('click', () => {
+  const text = buildReport();
+  const a = document.createElement('a');
+  a.href = 'mailto:?subject=' + encodeURIComponent('Approach: ' + ((state.appr || '').trim() || 'planning')) + '&body=' + encodeURIComponent(text.replace(/\r\n/g, '\n'));
+  a.target = '_top'; document.body.appendChild(a); a.click(); a.remove();
+  $('exportMsg').textContent = 'Opening your email app. If nothing opens, copy the text below.';
+  $('exportText').value = text; $('exportText').hidden = false;
+});
+$('printBtn').addEventListener('click', () => { try { window.print(); } catch (e) { $('exportMsg').textContent = 'Printing is not available here.'; } });
+
+// ======================= clear fields =======================
+(function () {
+  const btn = $('clearBtn');
+  let armT = null;
+  const disarm = () => { clearTimeout(armT); armT = null; btn.classList.remove('armed'); btn.textContent = 'Clear fields'; };
+  btn.addEventListener('click', () => {
+    if (!armT) { btn.classList.add('armed'); btn.textContent = 'Tap again to clear'; armT = setTimeout(disarm, 3000); return; }
+    disarm();
+    Object.assign(state, blankApproach(), { temp: '', type: state.type });
+    $('exportText').value = ''; $('exportText').hidden = true; $('exportMsg').textContent = '';
+    loadAll(); changed();
+    document.dispatchEvent(new Event('approach-cleared'));
+  });
+})();
+
+// ======================= saved approaches + sync =======================
+// The approach (not the temperature) is saved by name. Kept on this device and, with a GitHub token,
+// copied to a secret Gist so every device shares the list (same method as the SCDA, Cold WX and Instructor Hub apps).
+(function () {
+  const SKEY = 'approachCalcSaved.v1', SYNCKEY = 'approachCalcSync', IMPKEY = 'approachCalcImported';
+  const GIST_FILE = 'approach-calc.json', GIST_DESC = 'Approach Calculator saved approaches (private)';
+  const sel = $('savedSel'), saveBtn = $('saveApprBtn'), delBtn = $('delApprBtn'), msg = $('savedMsg');
+  let Lb = { items: {}, deleted: {} };
+  try { const v = JSON.parse(localStorage.getItem(SKEY)); if (v && v.items) Lb = { items: v.items, deleted: v.deleted || {} }; } catch (e) {}
+  let SY = { token: '', gistId: '', lastSync: 0 };
+  try { Object.assign(SY, JSON.parse(localStorage.getItem(SYNCKEY) || '{}')); } catch (e) {}
+  const borrow = () => {
+    for (const [k, f] of [['scdaSync', 'token'], ['altCorrSync', 'token'], ['ihSettings', 'token']]) {
+      try { const o = JSON.parse(localStorage.getItem(k) || '{}'); if (o[f]) return o[f]; } catch (e) {}
+    }
+    return '';
+  };
+  if (!SY.token && !SY.off) SY.token = borrow();
+  const saveSY = () => { try { localStorage.setItem(SYNCKEY, JSON.stringify(SY)); } catch (e) {} };
+  const store = () => { try { localStorage.setItem(SKEY, JSON.stringify(Lb)); return true; } catch (e) { return false; } };
+  const say = t => { msg.textContent = t; };
+  const copy = o => JSON.parse(JSON.stringify(o));
+
+  function fill(pick) {
+    const names = Object.keys(Lb.items).sort((a, b) => a.localeCompare(b));
+    sel.innerHTML = '<option value="">' + (names.length ? 'Choose an approach…' : 'No saved approaches yet') + '</option>' + names.map(() => '<option></option>').join('');
+    names.forEach((n, i) => { const it = Lb.items[n]; sel.options[i + 1].value = n; sel.options[i + 1].textContent = n + (TYPES[it.type] && n.toUpperCase().indexOf(TYPES[it.type].name) < 0 ? '  ·  ' + TYPES[it.type].name : ''); });
+    sel.value = pick && Lb.items[pick] ? pick : '';
+    delBtn.disabled = !sel.value;
+  }
+  sel.addEventListener('change', () => {
+    disarm();
+    const a = Lb.items[sel.value];
+    delBtn.disabled = !a;
+    if (!a) { say(''); return; }
+    const rec = copy(a); delete rec.u;
+    Object.assign(state, blankApproach(), rec, { temp: '' });
+    normalise(state);
+    $('exportText').value = ''; $('exportText').hidden = true; $('exportMsg').textContent = '';
+    loadAll(); changed();
+    say('Loaded. Enter today’s temperature.');
+    $('temp').focus();
+  });
+  saveBtn.addEventListener('click', () => {
+    disarm();
+    const name = (state.appr || '').trim();
+    if (!name) { say('Enter an approach name first.'); $('appr').focus(); return; }
+    const had = !!Lb.items[name];
+    const rec = { u: Date.now() };
+    APPR_KEYS.forEach(k => { rec[k] = copy(state[k]); });
+    rec.appr = name;
+    rec.fixes = rec.fixes.filter(f => f.n.trim() || String(f.a).trim() || String(f.d).trim() || f.r);
+    Lb.items[name] = rec; delete Lb.deleted[name];
+    if (!store()) { say('Could not save on this device.'); return; }
+    fill(name);
+    say(had ? 'Updated “' + name + '”.' : 'Saved “' + name + '”.');
+    queueSync();
+  });
+  let armT = null;
+  function disarm() { clearTimeout(armT); armT = null; delBtn.classList.remove('armed'); delBtn.textContent = 'Delete'; }
+  delBtn.addEventListener('click', () => {
+    const name = sel.value;
+    if (!name || !Lb.items[name]) return;
+    if (!armT) { delBtn.classList.add('armed'); delBtn.textContent = 'Tap again to delete'; armT = setTimeout(disarm, 3000); return; }
+    disarm();
+    delete Lb.items[name]; Lb.deleted[name] = Date.now(); store(); fill('');
+    say('Deleted “' + name + '”.');
+    queueSync();
+  });
+  document.addEventListener('approach-cleared', () => { sel.value = ''; delBtn.disabled = true; say(''); });
+
+  // ---- sync: newest save wins per approach; a delete wins over older saves
+  function merge(a, b) {
+    const out = { items: {}, deleted: Object.assign({}, a.deleted || {}) };
+    Object.entries(b.deleted || {}).forEach(([k, t]) => { out.deleted[k] = Math.max(out.deleted[k] || 0, t); });
+    new Set(Object.keys(a.items || {}).concat(Object.keys(b.items || {}))).forEach(k => {
+      const x = (a.items || {})[k], y = (b.items || {})[k];
+      const r = !x ? y : !y ? x : ((y.u || 0) > (x.u || 0) ? y : x);
+      if (out.deleted[k] && out.deleted[k] >= (r.u || 0)) return;
+      out.items[k] = r; delete out.deleted[k];
+    });
+    const cut = Date.now() - 120 * 864e5;
+    Object.keys(out.deleted).forEach(k => { if (out.deleted[k] < cut) delete out.deleted[k]; });
+    return out;
+  }
+  const dot = $('syncDot'), stxt = $('syncTxt'), tok = $('syncTok'), smsg = $('syncMsg');
+  const ui = (cls, t) => { dot.className = 'syncdot ' + (cls || ''); stxt.textContent = t; };
+  const hm = t => new Date(t).toTimeString().slice(0, 5);
+  async function gh(method, path, body) {
+    const r = await fetch('https://api.github.com' + path, { method, cache: 'no-store', headers: { Authorization: 'Bearer ' + SY.token, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    if (!r.ok) { const t = await r.text().catch(() => ''); throw new Error(r.status + ' ' + (r.status === 401 ? 'token not accepted' : r.status === 404 ? 'gist not found' : r.status === 403 ? 'token lacks Gists permission' : t.slice(0, 100))); }
+    return r.json();
+  }
+  async function findGists(files) {
+    const found = {};
+    for (let p = 1; p <= 5; p++) {
+      const list = await gh('GET', '/gists?per_page=100&page=' + p);
+      list.forEach(g => files.forEach(f => { if (g.files && g.files[f] && !found[f]) found[f] = g.id; }));
+      if (list.length < 100) break;
+    }
+    return found;
+  }
+  async function readGistFile(id, file) {
+    const g = await gh('GET', '/gists/' + id);
+    const f = g.files && g.files[file];
+    if (!f) return null;
+    return JSON.parse(f.truncated ? await (await fetch(f.raw_url, { cache: 'no-store' })).text() : f.content);
+  }
+  let syncing = false, again = false, timer = 0;
+  function queueSync() { if (!SY.token) return; clearTimeout(timer); timer = setTimeout(sync, 1500); }
+  async function sync(manual) {
+    if (!SY.token) { ui('', 'Not syncing'); return; }
+    if (!navigator.onLine) { ui('err', 'Offline · saved on this device'); return; }
+    if (syncing) { again = true; return; }
+    syncing = true; ui('busy', 'Syncing…');
+    try {
+      if (!SY.gistId) { SY.gistId = (await findGists([GIST_FILE]))[GIST_FILE] || ''; saveSY(); }
+      const remote = SY.gistId ? await readGistFile(SY.gistId, GIST_FILE) : null;
+      const before = JSON.stringify(Lb);
+      if (remote) Lb = merge(Lb, remote);
+      const content = JSON.stringify(Lb);
+      if (!SY.gistId) {
+        const g = await gh('POST', '/gists', { description: GIST_DESC, public: false, files: { [GIST_FILE]: { content } } });
+        SY.gistId = g.id;
+      } else if (!remote || content !== JSON.stringify(remote)) {
+        await gh('PATCH', '/gists/' + SY.gistId, { files: { [GIST_FILE]: { content } } });
+      }
+      store();
+      SY.lastSync = Date.now(); saveSY();
+      ui('ok', 'Synced ' + hm(SY.lastSync));
+      if (content !== before) fill(sel.value);
+      if (manual) { const n = Object.keys(Lb.items).length; smsg.textContent = 'Synced. ' + n + (n === 1 ? ' approach.' : ' approaches.'); }
+    } catch (e) {
+      ui('err', 'Sync failed'); smsg.textContent = 'Sync failed: ' + e.message;
+    } finally {
+      syncing = false;
+      if (again) { again = false; queueSync(); }
+      renderSync();
+    }
+  }
+  function renderSync() {
+    tok.value = SY.token;
+    $('syncNowBtn').hidden = $('syncStopBtn').hidden = !SY.token;
+    $('syncGist').textContent = SY.gistId ? 'Data gist: ' + SY.gistId : (SY.token ? 'The data gist is created on the first sync.' : '');
+    if (!SY.token) ui('', 'Not syncing');
+  }
+  $('syncSaveBtn').addEventListener('click', () => { SY.token = tok.value.trim(); SY.gistId = ''; SY.off = !SY.token; saveSY(); smsg.textContent = ''; renderSync(); if (SY.token) sync(true); });
+  $('syncNowBtn').addEventListener('click', () => sync(true));
+  let stopT = null;
+  $('syncStopBtn').addEventListener('click', e => {
+    const b = e.currentTarget;
+    if (!stopT) { b.textContent = 'Tap again to stop'; b.classList.add('armed'); stopT = setTimeout(() => { stopT = null; b.textContent = 'Stop syncing here'; b.classList.remove('armed'); }, 3000); return; }
+    clearTimeout(stopT); stopT = null; b.textContent = 'Stop syncing here'; b.classList.remove('armed');
+    SY = { token: '', gistId: '', lastSync: 0, off: true }; saveSY(); smsg.textContent = 'Not syncing on this device. Your approaches stay here.'; renderSync();
+  });
+
+  // ---- import from the SCDA Calculator and the Cold Weather Altitude Correction tool
+  function guessType(name) {
+    const u = String(name || '').toUpperCase();
+    if (/\bILS\b/.test(u)) return 'ILS';
+    if (/\bLPV\b/.test(u)) return 'LPV';
+    if (/LNAV\s*[\/-]\s*VNAV/.test(u)) return 'LNAVVNAV';
+    if (/\bBC\b|LOC\s*\/\s*BC|BACK ?COURSE/.test(u)) return 'LOCBC';
+    if (/\bLOC\b|\bLDA\b/.test(u)) return 'LOC';
+    if (/\bVOR\b/.test(u)) return 'VOR';
+    if (/\bNDB\b/.test(u)) return 'NDB';
+    return 'LNAV';
+  }
+  function fromScda(r) {
+    const fixes = (r.rows || []).map(x => ({ n: String(x.n || ''), r: '', a: String(x.a || ''), d: String(x.d || '') })).filter(x => x.n.trim() || x.a.trim() || x.d.trim());
+    const tod = num(r.tod);
+    let fi = Number.isFinite(tod) ? fixes.findIndex(x => num(x.a) === tod) : -1;
+    if (fi < 0) for (let i = fixes.length - 1; i >= 0; i--) if (Number.isFinite(num(fixes[i].a))) { fi = i; break; }
+    if (fi >= 0) fixes[fi].r = 'FAF';
+    return normalise(Object.assign(blankApproach(), { appr: r.appr, type: guessType(r.appr), tdze: r.thrElev || '', mins: r.mda || '', aeroElev: r.aeroElev || '', fixes: fixes.length ? fixes : [blankFix('FAF')] }));
+  }
+  function fromAlt(r) {
+    const m = r.altU === 'm', ft = v => { const n = num(v); return Number.isFinite(n) ? String(m ? Math.round(n / 0.3048) : n) : ''; };
+    let mins = '';
+    const fixes = [];
+    (r.rows || []).forEach(x => { if (x.m && !mins) mins = ft(x.a); else if (String(x.n || '').trim() || String(x.a || '').trim()) fixes.push({ n: String(x.n || ''), r: '', a: ft(x.a), d: '' }); });
+    return normalise(Object.assign(blankApproach(), { appr: r.appr, type: guessType(r.appr), tdze: ft(r.elev), mins: mins, aeroElev: ft(r.hss), fixes: fixes.length ? fixes : [blankFix('FAF')] }));
+  }
+  function combine(a, b) {   // a from SCDA (has distances), b from Cold WX
+    if (!a) return b; if (!b) return a;
+    ['tdze', 'mins', 'aeroElev'].forEach(k => { if (!String(a[k]).trim() && String(b[k]).trim()) a[k] = b[k]; });
+    if (!a.fixes.some(f => String(f.a).trim())) a.fixes = b.fixes;
+    return a;
+  }
+  async function runImport(useGists) {
+    const scda = {}, alt = {};
+    const add = (dst, items, deleted) => Object.keys(items || {}).forEach(k => { if (!(deleted && deleted[k] >= (items[k].u || 0))) dst[k] = items[k]; });
+    try { const v = JSON.parse(localStorage.getItem('scdaSaved.v2')); if (v) add(scda, v.items, v.deleted); } catch (e) {}
+    try { const v = JSON.parse(localStorage.getItem('scdaSaved.v1')); if (v) Object.keys(v).forEach(k => { if (!scda[k]) scda[k] = v[k]; }); } catch (e) {}
+    try { const v = JSON.parse(localStorage.getItem('altCorrSaved.v1')); if (v) add(alt, v.items, v.deleted); } catch (e) {}
+    let note = '';
+    if (useGists && SY.token && navigator.onLine) {
+      try {
+        const g = await findGists(['scda-approaches.json', 'altcorr-approaches.json']);
+        if (g['scda-approaches.json']) { const v = await readGistFile(g['scda-approaches.json'], 'scda-approaches.json'); if (v) add(scda, v.items, v.deleted); }
+        if (g['altcorr-approaches.json']) { const v = await readGistFile(g['altcorr-approaches.json'], 'altcorr-approaches.json'); if (v) add(alt, v.items, v.deleted); }
+      } catch (e) { note = ' Could not read the old tools’ gists (' + e.message + ').'; }
+    }
+    const names = new Set(Object.keys(scda).concat(Object.keys(alt)));
+    let n = 0, skipped = 0;
+    names.forEach(k => {
+      const name = String(k).trim(); if (!name) return;
+      if (Lb.items[name]) { skipped++; return; }
+      const rec = combine(scda[k] ? fromScda(scda[k]) : null, alt[k] ? fromAlt(alt[k]) : null);
+      const out = { u: Date.now() }; APPR_KEYS.forEach(q => { out[q] = rec[q]; }); out.appr = name;
+      Lb.items[name] = out; delete Lb.deleted[name]; n++;
+    });
+    try { localStorage.setItem(IMPKEY, '1'); } catch (e) {}
+    if (n) { store(); fill(sel.value); queueSync(); }
+    return (n ? 'Imported ' + n + (n === 1 ? ' approach.' : ' approaches.') : 'Nothing new to import.') + (skipped ? ' ' + skipped + ' already here, left as they are.' : '') + note;
+  }
+  $('importBtn').addEventListener('click', async () => {
+    const m = $('importMsg'); m.textContent = 'Importing…';
+    m.textContent = await runImport(true);
+  });
+
+  window.addEventListener('online', queueSync);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sync(); });
+  fill(Lb.items[(state.appr || '').trim()] ? (state.appr || '').trim() : '');
+  renderSync();
+  (async () => {
+    let first = false;
+    try { first = !localStorage.getItem(IMPKEY); } catch (e) {}
+    if (first) { const r = await runImport(false); if (/^Imported/.test(r)) say(r + ' Check the type and FAF on each.'); }
+    if (SY.token) { if (SY.lastSync) ui('ok', 'Synced ' + hm(SY.lastSync)); sync(); }
+  })();
+})();
+
+// ======================= theme =======================
+(function () {
+  const root = document.documentElement, btn = $('themeBtn');
+  const sys = () => (window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+  let cur = null;
+  try { cur = localStorage.getItem('approachCalcTheme'); } catch (e) {}
+  if (cur !== 'dark' && cur !== 'light') cur = null;
+  const eff = () => cur || sys();
+  const apply = () => { if (cur) root.setAttribute('data-theme', cur); else root.removeAttribute('data-theme'); btn.textContent = eff() === 'dark' ? 'Light' : 'Dark'; };
+  btn.addEventListener('click', () => { cur = eff() === 'dark' ? 'light' : 'dark'; try { localStorage.setItem('approachCalcTheme', cur); } catch (e) {} apply(); });
+  apply();
+})();
+
+loadAll(); update();
+</script>
+<script>
+(function () {
+  var el = document.getElementById('offlineStatus');
+  var CACHE = 'appcalc-v1', NEED = 6, done = false;
+  function set(cls, txt) { el.className = 'pill ' + cls; el.textContent = txt; }
+  function fail(txt) { if (!done) set('off', txt); }
+  if (!('serviceWorker' in navigator)) { set('off', 'This view cannot save the app. Open the site in Safari and add it from there.'); return; }
+  if (location.protocol !== 'https:' && location.hostname !== 'localhost') { set('off', 'Offline storage needs a secure (https) address.'); return; }
+  function check(tries) {
+    caches.open(CACHE).then(function (c) { return c.keys(); }).then(function (keys) {
+      if (keys.length >= NEED) { done = true; set('on', 'Ready for offline use'); }
+      else if (tries > 0) { setTimeout(function () { check(tries - 1); }, 1000); }
+      else { fail('Not saved yet (' + keys.length + ' of ' + NEED + ' files). Reopen the app while online.'); }
+    }).catch(function () { fail('Offline storage is blocked on this device.'); });
+  }
+  setTimeout(function () { fail('Not saved yet. Keep the connection on and reopen the app.'); }, 12000);
+  navigator.serviceWorker.register('sw.js').then(function () { return navigator.serviceWorker.ready; }).then(function () { check(8); })
+    .catch(function (err) { fail('Offline storage failed: ' + (err && err.name ? err.name : 'error')); });
+})();
+</script>
+</body>
+</html>

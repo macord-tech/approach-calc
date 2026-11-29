@@ -1,0 +1,14 @@
+{
+  "name": "Approach Calculator",
+  "short_name": "Approach Calc",
+  "description": "Approach planning: SCDA, glide path intercept and cold weather altitude correction.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#DCDFE2",
+  "theme_color": "#DCDFE2",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

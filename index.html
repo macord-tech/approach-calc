@@ -409,6 +409,7 @@
         <div class="tile key"><dt>Intercept · published</dt><dd id="gp-pub">—</dd></div>
         <div class="tile"><dt>Intercept · corrected altitude</dt><dd id="gp-cor">—</dd></div>
         <div class="tile"><dt>Intercept · uncorrected today</dt><dd id="gp-unc">—</dd></div>
+        <div class="tile"><dt id="gp-faflbl">On glide slope at the FAF</dt><dd id="gp-faf">—</dd></div>
         <div class="tile vnav-only"><dt>Baro-VNAV path today</dt><dd id="gp-vnav">—</dd></div>
       </dl>
     </div>
@@ -426,7 +427,7 @@
         <li><b>Cold weather correction</b> (every fix, T fix, sector altitude and the MDA/DA): CAP GEN altitude correction chart, or TC Accurate / Simplified from AC 500-020. Height is measured above the aerodrome elevation (the altimeter setting source); it defaults to the TDZE. CAP GEN rounds an MDA/DA up to the next 10 ft and any other altitude up to the next 100 ft.</li>
         <li><b>SCDA</b> (LNAV, LOC, LOC/BC, VOR, NDB; AC 700-028): a constant angle from 50 ft over the TDZE outward through every fix entered, as in the SCDA Calculator. The steepest segment sets the angle, so the path is at or above every fix. The top of descent is optional: when entered, it shows where the path reaches that altitude, measured from the nearest fix inbound of it. "Cross at" adds a 100 ft buffer to the path height at each step-down fix (not used in the calculation).</li>
         <li><b>T fix to IF</b>: the gradient, angle and rate of descent needed to leave a T fix at its altitude and be at the IF at the IF altitude (corrected altitudes when the temperature is entered).</li>
-        <li><b>Glide path intercept</b> (ILS, LPV, LNAV/VNAV): the IF altitude is held until the glide path is met (or the FAF altitude, if it is lower). The intercept is where the glide path, from the TCH over the threshold at the published angle, reaches that altitude. The ILS glide slope and the LPV path are geometric and do not change with temperature, but the altimeter does: flown at the published altitude on a cold day the aircraft is lower and meets the glide path closer in. Flown at the corrected altitude it meets the path close to the published point.</li>
+        <li><b>Glide slope intercept</b> (ILS, LPV, LNAV/VNAV): the IF altitude is held until the glide slope comes down to it, so it is always met from below, then the glide slope is followed to the DA. The intercept is where the glide slope, from the TCH over the threshold at the published angle, reaches the IF altitude. The FAF is crossed on the glide slope; its height there is shown with the chart altitude and, on a cold day, what the altimeter will read. The ILS glide slope and the LPV path are geometric and do not change with temperature, but the altimeter does: flown at the published altitude on a cold day the aircraft is lower and meets the glide path closer in. Flown at the corrected altitude it meets the path close to the published point.</li>
         <li><b>LNAV/VNAV</b>: a baro-VNAV path is flown on the altimeter, so it is flatter and lower when it is cold. The angle shown is an estimate from the ISA deviation. Do not use baro-VNAV below the chart's temperature limit.</li>
       </ul>
     </details>
@@ -816,7 +817,8 @@ function update() {
   const R = { T: T, isNP: isNP, tdze: tdze, aero: aero, cx: cx, fx: fx, fixCor: fixCor, dist: dist, fafIdx: fafIdx, label: label, tf: tf, tCor: tCor, ms: ms, msCor: msCor, pubMins: pubMins, minsCor: minsCor, warns: warns };
   $('rates').innerHTML = '';
   $('np-backlbl').textContent = 'Back from nearest fix';
-  ['np-ang', 'np-grad', 'np-ratio', 'np-tod', 'np-back', 'np-mda', 'gp-alt', 'gp-pub', 'gp-cor', 'gp-unc', 'gp-vnav'].forEach(id => set(id, '—'));
+  ['np-ang', 'np-grad', 'np-ratio', 'np-tod', 'np-back', 'np-mda', 'gp-alt', 'gp-pub', 'gp-cor', 'gp-unc', 'gp-faf', 'gp-vnav'].forEach(id => set(id, '—'));
+  $('gp-faflbl').textContent = 'On glide slope at the FAF';
   let grad = NaN;
 
   if (!Number.isFinite(tdze)) warns.push('Enter the TDZE.');
@@ -870,34 +872,47 @@ function update() {
     const gpaIn = num(state.gpa), tchIn = num(state.tch);
     const gpa = Number.isFinite(gpaIn) && gpaIn > 0 ? gpaIn : 3, tch = Number.isFinite(tchIn) ? tchIn : 50;
     grad = Math.tan(gpa * Math.PI / 180) * FT_PER_NM;
-    // The aircraft arrives at the IF at its altitude and holds it until the glide path is intercepted
-    // (or steps down to the FAF altitude first when that is lower).
+    // The aircraft arrives at the IF at its altitude and holds it until the glide slope comes down to it
+    // (always intercepted from below), then follows the glide slope to the DA. The FAF is crossed on the glide slope.
     const ifIdx = fx.findIndex(f => f.r === 'IF');
-    const cands = [ifIdx, fafIdx].filter(i => i >= 0 && Number.isFinite(fx[i].a));
-    const iIdx = cands.length ? cands.reduce((m, i) => fx[i].a < fx[m].a ? i : m) : fx.findIndex(f => Number.isFinite(f.a));
-    if (!cands.length) warns.push('Mark the IF (and the FAF). The glide path is intercepted at the altitude held from the IF.');
+    const iIdx = (ifIdx >= 0 && Number.isFinite(fx[ifIdx].a)) ? ifIdx : (fafIdx >= 0 && Number.isFinite(fx[fafIdx].a)) ? fafIdx : fx.findIndex(f => Number.isFinite(f.a));
+    if (ifIdx < 0) warns.push('Mark the IF. Its altitude is held until the glide slope is intercepted.');
     const base = tdze + tch;
     const dAt = alt => (alt - base) / grad;
     R.gp = { gpa: gpa, tch: tch, grad: grad, base: base, iIdx: iIdx };
     if (iIdx >= 0 && Number.isFinite(fx[iIdx].a)) {
-      const ia = fx[iIdx].a, fafD = fafIdx >= 0 ? dist[fafIdx] : NaN;
-      const rel = d => Number.isFinite(fafD) ? (Math.abs(d - fafD) < 0.05 ? 'at the FAF' : fmtNM(Math.abs(d - fafD)) + ' NM ' + (d > fafD ? 'before' : 'inside') + ' the FAF') : '';
+      const ia = fx[iIdx].a, fafD = fafIdx >= 0 ? dist[fafIdx] : NaN, ifD = dist[iIdx];
+      const fafName = fafIdx >= 0 ? label(fafIdx) : 'the FAF';
+      const rel = d => Number.isFinite(fafD) ? (Math.abs(d - fafD) < 0.05 ? 'at ' + fafName : fmtNM(Math.abs(d - fafD)) + ' NM ' + (d > fafD ? 'back from ' : 'inside ') + fafName) : '';
       const tile = d => fmtNM(d) + ' <small>NM from thr</small>' + (rel(d) ? '<span class="sub2">' + rel(d) + '</span>' : '');
       const dPub = dAt(ia);
-      R.gp.ia = ia; R.gp.dPub = dPub; R.gp.fafD = fafD;
-      set('gp-alt', fmtInt(ia) + ' <small>ft</small><span class="sub2">' + (iIdx === ifIdx ? 'held from ' + label(iIdx) + ' (IF)' : iIdx === fafIdx ? (ifIdx >= 0 ? 'step down to the FAF altitude' : 'FAF altitude') : label(iIdx)) + '</span>' + (fixCor[iIdx] && fixCor[iIdx].add ? '<span class="sub2">today ' + fmtInt(fixCor[iIdx].fin) + ' ft</span>' : ''));
-      if (dPub > 0) set('gp-pub', tile(dPub)); else warns.push('The intercept altitude is below the glide path at the threshold. Check the TDZE, TCH and the IF/FAF altitude.');
+      R.gp.ia = ia; R.gp.dPub = dPub; R.gp.fafD = fafD; R.gp.ifD = ifD;
+      set('gp-alt', fmtInt(ia) + ' <small>ft</small><span class="sub2">' + (iIdx === ifIdx ? 'held from ' + label(iIdx) + ' (IF)' : 'held from ' + label(iIdx)) + '</span>' + (fixCor[iIdx] && fixCor[iIdx].add ? '<span class="sub2">today ' + fmtInt(fixCor[iIdx].fin) + ' ft</span>' : ''));
+      if (dPub > 0) set('gp-pub', tile(dPub)); else warns.push('The intercept altitude is below the glide slope at the threshold. Check the TDZE, TCH and the IF altitude.');
+      // must be met from below: the glide slope has to be above the held altitude where the level segment starts
+      if (dPub > 0 && Number.isFinite(ifD) && dPub > ifD + 0.05) warns.push('At ' + label(iIdx) + ' the glide slope is at ' + fmtInt(base + grad * ifD) + ' ft, below the ' + fmtInt(ia) + ' ft held there, so it would be met from above. The glide slope must be intercepted from below: check the altitudes, distances and angle.');
+      // the FAF is crossed on the glide slope
+      if (Number.isFinite(fafD) && fafIdx !== iIdx) {
+        const gsF = base + grad * fafD;
+        R.gp.gsF = gsF;
+        let reads = '';
+        if (cx && cx.coldISA && gsF > aero) { const c = accurateCorrection(gsF - aero, cx.tC, cx.elevFt); if (Number.isFinite(c) && c > 0) { reads = 'altimeter reads about ' + fmtInt(gsF + c) + ' today'; R.gp.gsFread = gsF + c; } }
+        set('gp-faf', fmtInt(gsF) + ' <small>ft</small><span class="sub2">' + (Number.isFinite(fx[fafIdx].a) ? 'chart ' + fmtInt(fx[fafIdx].a) + ' ft' : '') + '</span>' + (reads ? '<span class="sub2">' + reads + '</span>' : ''));
+        $('gp-faflbl').textContent = 'On glide slope at ' + fafName;
+        if (Number.isFinite(fx[fafIdx].a) && Math.abs(gsF - fx[fafIdx].a) > 150) warns.push('The glide slope at ' + fafName + ' works out to ' + fmtInt(gsF) + ' ft but the chart shows ' + fmtInt(fx[fafIdx].a) + ' ft. Check the distances, TDZE, TCH and angle.');
+      }
+      if (Number.isFinite(pubMins) && pubMins > base) R.gp.dDA = dAt(pubMins);
       if (T.path === 'geo' && cx && dPub > 0) {
         const trueAt = ind => aero + trueFromIndicated(ind - aero, cx);
         const corAlt = fixCor[iIdx] && Number.isFinite(fixCor[iIdx].fin) ? fixCor[iIdx].fin : ia;
         const dCor = dAt(trueAt(corAlt)), dUnc = dAt(trueAt(ia));
         R.gp.dCor = dCor; R.gp.dUnc = dUnc; R.gp.corAlt = corAlt;
-        set('gp-cor', tile(dCor) + '<span class="sub2">flying ' + fmtInt(corAlt) + ' ft</span>');
-        set('gp-unc', tile(dUnc) + '<span class="sub2">flying ' + fmtInt(ia) + ' ft</span>');
-        if (Number.isFinite(fafD) && dUnc < fafD - 0.05 && fixCor[iIdx] && fixCor[iIdx].add) warns.push('Held at the published ' + fmtInt(ia) + ' ft today, the glide path is met ' + fmtNM(fafD - dUnc) + ' NM inside the FAF. Fly the corrected altitude.');
+        set('gp-cor', tile(dCor) + '<span class="sub2">holding ' + fmtInt(corAlt) + ' ft</span>');
+        set('gp-unc', tile(dUnc) + '<span class="sub2">holding ' + fmtInt(ia) + ' ft</span>');
+        if (Number.isFinite(fafD) && dUnc < fafD - 0.05 && fixCor[iIdx] && fixCor[iIdx].add) warns.push('Held at the published ' + fmtInt(ia) + ' ft today, the glide slope is met ' + fmtNM(fafD - dUnc) + ' NM inside ' + fafName + '. Fly the corrected altitude.');
       }
       if (T.path === 'geo' && !cx) { set('gp-cor', '<small>enter the temperature</small>'); set('gp-unc', '<small>enter the temperature</small>'); }
-    } else warns.push('Enter the FAF altitude.');
+    } else warns.push('Enter the IF altitude.');
     if (T.path === 'baro') {
       if (cx) {
         const ang = Math.atan(Math.tan(gpa * Math.PI / 180) * (273.15 + cx.tC) / (273.15 + cx.isaC)) * 180 / Math.PI;
@@ -1069,15 +1084,16 @@ function drawDiagram(R) {
     s += '<line x1="' + X(0) + '" y1="' + Y(gp.base) + '" x2="' + X(dEnd) + '" y2="' + Y(gp.base + gp.grad * dEnd) + '" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="8 5"/>';
     if (Number.isFinite(gp.dPub) && gp.dPub > 0) {
       const iD = R.dist[gp.iIdx];
-      const chain = pts.filter(p => !p.t && p.i >= gp.iIdx && p.d > gp.dPub && (ifI < 0 || p.i <= ifI)).sort((a, b) => b.d - a.d);
+      const chain = pts.filter(p => !p.t && p.i >= gp.iIdx && p.d > gp.dPub).sort((a, b) => b.d - a.d).filter(p => ifI < 0 || p.i <= ifI);
       const starts = tPts.length ? tPts : (chain.length ? [chain[0]] : []);
       starts.forEach(st => {
         let d = 'M' + X(st.d) + ' ' + Y(st.a);
         chain.forEach(p => { if (p !== st) d += ' L' + X(p.d) + ' ' + Y(p.a); });
-        d += ' L' + X(gp.dPub) + ' ' + Y(gp.ia) + ' L' + X(0) + ' ' + Y(gp.base);
+        d += ' L' + X(gp.dPub) + ' ' + Y(gp.ia) + (Number.isFinite(gp.dDA) && gp.dDA < gp.dPub ? ' L' + X(gp.dDA) + ' ' + Y(gp.base + gp.grad * gp.dDA) : ' L' + X(0) + ' ' + Y(gp.base));
         s += '<path d="' + d + '" fill="none" stroke="var(--ink)" stroke-width="3" stroke-linejoin="round"/>';
       });
-      if (!starts.length) s += '<path d="M' + X(gp.dPub) + ' ' + Y(gp.ia) + ' L' + X(0) + ' ' + Y(gp.base) + '" fill="none" stroke="var(--ink)" stroke-width="3"/>';
+      if (!starts.length) s += '<path d="M' + X(gp.dPub) + ' ' + Y(gp.ia) + ' L' + X(Number.isFinite(gp.dDA) ? gp.dDA : 0) + ' ' + Y(gp.base + gp.grad * (Number.isFinite(gp.dDA) ? gp.dDA : 0)) + '" fill="none" stroke="var(--ink)" stroke-width="3"/>';
+      if (Number.isFinite(gp.dDA) && gp.dDA < gp.dPub) s += '<circle cx="' + X(gp.dDA) + '" cy="' + Y(gp.base + gp.grad * gp.dDA) + '" r="5" fill="var(--surface)" style="stroke:var(--crit)" stroke-width="2"/>';
     }
     s += '<text x="' + (X(dEnd * .3) + 8) + '" y="' + (Y(gp.base + gp.grad * dEnd * .3) + 24) + '" class="t-lab">' + fmtDec(gp.gpa, 2) + '°</text>';
     const mark = (d, cls, txt, dy) => { if (!Number.isFinite(d) || d <= 0) return; const a = gp.base + gp.grad * d; s += '<line x1="' + X(d) + '" y1="' + Y(a) + '" x2="' + X(d) + '" y2="' + (T + ph) + '" stroke="currentColor" class="' + cls + '" style="stroke:var(' + (cls === 't-red' ? '--crit' : cls === 't-cold' ? '--cold' : '--label') + ')" stroke-dasharray="2 4"/><circle cx="' + X(d) + '" cy="' + Y(a) + '" r="5.5" style="fill:var(' + (cls === 't-red' ? '--crit' : cls === 't-cold' ? '--cold' : '--label') + ')"/><text x="' + X(d) + '" y="' + (T + ph + 38 + dy) + '" text-anchor="middle" class="' + cls + '">' + txt + '</text>'; };
@@ -1130,6 +1146,7 @@ function buildReport() {
   } else {
     L.push('GLIDE PATH INTERCEPT (altitude held from the IF)');
     L.push('  Intercept altitude ' + txt('gp-alt'));
+    if (R.gp.gsF) L.push('  ' + txt('gp-faflbl') + ': ' + txt('gp-faf'));
     L.push('  Published: ' + txt('gp-pub'));
     if (R.T.path === 'geo') { L.push('  Corrected altitude: ' + txt('gp-cor')); L.push('  Uncorrected today: ' + txt('gp-unc')); }
     else L.push('  Baro-VNAV path today: ' + txt('gp-vnav'));
@@ -1434,7 +1451,7 @@ loadAll(); update();
 <script>
 (function () {
   var el = document.getElementById('offlineStatus');
-  var CACHE = 'appcalc-v5', NEED = 6, done = false;
+  var CACHE = 'appcalc-v6', NEED = 6, done = false;
   function set(cls, txt) { el.className = 'pill ' + cls; el.textContent = txt; }
   function fail(txt) { if (!done) set('off', txt); }
   if (!('serviceWorker' in navigator)) { set('off', 'This view cannot save the app. Open the site in Safari and add it from there.'); return; }

@@ -273,6 +273,10 @@
           <label class="lbl" for="mins" id="l-mins">MDA</label>
           <div class="inwrap"><input class="in" id="mins" inputmode="decimal" autocomplete="off" placeholder="e.g. 1500"><span class="unit">ft</span></div>
         </div>
+        <div class="field np-only">
+          <label class="lbl" for="tod">Top of descent</label>
+          <div class="inwrap"><input class="in" id="tod" inputmode="decimal" autocomplete="off" placeholder="FAF altitude"><span class="unit">ft</span></div>
+        </div>
         <div class="field path-only">
           <label class="lbl" for="gpa">Glide path angle</label>
           <div class="inwrap"><input class="in" id="gpa" inputmode="decimal" autocomplete="off" placeholder="3.00"><span class="unit">°</span></div>
@@ -383,7 +387,7 @@
       <summary>How this is worked out</summary>
       <ul class="notes">
         <li><b>Cold weather correction</b> (every fix, T fix, sector altitude and the MDA/DA): CAP GEN altitude correction chart, or TC Accurate / Simplified from AC 500-020. Height is measured above the aerodrome elevation (the altimeter setting source); it defaults to the TDZE. CAP GEN rounds an MDA/DA up to the next 10 ft and any other altitude up to the next 100 ft.</li>
-        <li><b>SCDA</b> (LNAV, LOC, LOC/BC, VOR, NDB; AC 700-028): a constant angle from 50 ft over the TDZE outward through every step-down fix to the FAF. The steepest segment sets the angle, so the path is at or above every fix. Descent starts where the path meets the FAF altitude, at or after the FAF. "Cross at" adds a 100 ft buffer to the path height at each step-down fix (not used in the calculation).</li>
+        <li><b>SCDA</b> (LNAV, LOC, LOC/BC, VOR, NDB; AC 700-028): a constant angle from 50 ft over the TDZE outward through every step-down fix to the FAF. The steepest segment sets the angle, so the path is at or above every fix. Descent starts where the path meets the FAF altitude, at or after the FAF. Enter a top of descent above the FAF altitude to carry the path out past the FAF through the fixes outside it. "Cross at" adds a 100 ft buffer to the path height at each step-down fix (not used in the calculation).</li>
         <li><b>Glide path intercept</b> (ILS, LPV, LNAV/VNAV): distance from the threshold where the glide path, from the TCH at the threshold at the published angle, reaches the intercept altitude (the FAF altitude). The ILS glide slope and the LPV path are geometric and do not change with temperature, but the altimeter does: flown at the published altitude on a cold day the aircraft is lower and meets the glide path closer in. Flown at the corrected altitude it meets the path close to the published point.</li>
         <li><b>LNAV/VNAV</b>: a baro-VNAV path is flown on the altimeter, so it is flatter and lower when it is cold. The angle shown is an estimate from the ISA deviation. Do not use baro-VNAV below the chart's temperature limit.</li>
       </ul>
@@ -435,12 +439,12 @@ const SPEEDS = [70, 90, 110, 130, 150];
 const KEY = 'approachCalc.v1';
 const blankFix = role => ({ n: '', r: role || '', a: '', d: '' });
 const blankApproach = () => ({
-  appr: '', type: 'LNAV', tdze: '', mins: '', gpa: '', tch: '', vtemp: '', aeroElev: '',
+  appr: '', type: 'LNAV', tdze: '', mins: '', tod: '', gpa: '', tch: '', vtemp: '', aeroElev: '',
   fixes: [blankFix('FAF'), blankFix('IF')],
   t: [{ n: '', a: '', d: '' }, { n: '', a: '', d: '' }],
   msa: [{ s: '', a: '' }, { s: '', a: '' }, { s: '', a: '' }, { s: '', a: '' }]
 });
-const APPR_KEYS = ['appr', 'type', 'tdze', 'mins', 'gpa', 'tch', 'vtemp', 'aeroElev', 'fixes', 't', 'msa'];
+const APPR_KEYS = ['appr', 'type', 'tdze', 'mins', 'tod', 'gpa', 'tch', 'vtemp', 'aeroElev', 'fixes', 't', 'msa'];
 let state = Object.assign(blankApproach(), { temp: '', tU: 'C', method: 'capgen', thr: 'isa', use: 'corr' });
 try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && Array.isArray(s.fixes)) state = Object.assign(state, s); } catch (e) {}
 function normalise(s) {
@@ -453,7 +457,7 @@ function normalise(s) {
   if (!s.fixes.length) s.fixes = [blankFix('FAF')];
   s.t = [0, 1].map(i => { const x = (s.t || [])[i] || {}; return { n: String(x.n || ''), a: String(x.a == null ? '' : x.a), d: String(x.d == null ? '' : x.d) }; });
   s.msa = (s.msa || []).map(m => ({ s: String(m.s || ''), a: String(m.a == null ? '' : m.a) }));
-  ['appr', 'tdze', 'mins', 'gpa', 'tch', 'vtemp', 'aeroElev', 'temp'].forEach(k => { s[k] = String(s[k] == null ? '' : s[k]); });
+  ['appr', 'tdze', 'mins', 'tod', 'gpa', 'tch', 'vtemp', 'aeroElev', 'temp'].forEach(k => { s[k] = String(s[k] == null ? '' : s[k]); });
   return s;
 }
 normalise(state);
@@ -669,7 +673,7 @@ function buildMsa() {
   });
   $('addMsa').hidden = state.msa.length >= 8;
 }
-const TOP = ['appr', 'tdze', 'mins', 'gpa', 'tch', 'vtemp', 'aeroElev', 'temp'];
+const TOP = ['appr', 'tdze', 'mins', 'tod', 'gpa', 'tch', 'vtemp', 'aeroElev', 'temp'];
 function loadAll() {
   TOP.forEach(k => { $(k).value = state[k]; });
   buildFixes(); buildT(); buildMsa(); syncSegs();
@@ -784,9 +788,15 @@ function update() {
     const useCorr = state.use === 'corr' && cx;
     if (state.use === 'corr' && !cx) warns.push('Enter the temperature to build the SCDA from corrected altitudes. Published altitudes are used until then.');
     const pick = i => (useCorr && fixCor[i] && Number.isFinite(fixCor[i].fin)) ? fixCor[i].fin : fx[i].a;
+    // Top of descent: blank = descend from the FAF altitude. An altitude above it carries the path out past the FAF
+    // through the fixes outside it, as the SCDA Calculator does.
+    const todPub = num(state.tod), todCor = cor(todPub, false);
+    const todOn = Number.isFinite(todPub);
+    if (todOn) { let o = fx.length - 1; while (o > 0 && !Number.isFinite(fx[o].a) && !Number.isFinite(fx[o].d)) o--; lastIdx = Math.max(lastIdx, o); }
     const rows = [];
     for (let i = 0; i <= lastIdx; i++) rows.push({ a: pick(i), d: fx[i].d });
-    const tod = lastIdx >= 0 ? rows[lastIdx].a : NaN;
+    const tod = todOn ? ((useCorr && todCor && Number.isFinite(todCor.fin)) ? todCor.fin : todPub) : (fafIdx >= 0 ? rows[fafIdx].a : (lastIdx >= 0 ? rows[lastIdx].a : NaN));
+    R.todAlt = tod;
     const res = rows.length ? profile(rows, tdze, 50, tod) : null;
     const effMins = (useCorr && minsCor && Number.isFinite(minsCor.fin)) ? minsCor.fin : pubMins;
     R.np = res; R.npLast = lastIdx; R.npRows = rows; R.effMins = effMins; R.useCorr = !!useCorr;
@@ -796,9 +806,16 @@ function update() {
       set('np-ang', fmtDec(res.angle, 2) + '°');
       set('np-grad', fmtInt(res.grad) + ' <small>ft/NM</small>');
       set('np-ratio', fmtDec(res.grad / 60, 2) + ' <small>× kt = fpm</small>');
+      if (!useCorr) $('np-ang').insertAdjacentHTML('beforeend', '<span class="sub2">' + (cx ? 'published altitudes' : 'published altitudes · no temperature') + '</span>');
       if (Number.isFinite(res.todDist)) {
-        const after = res.toThr[lastIdx] - res.todDist;
-        set('np-tod', fmtNM(res.todDist) + ' <small>NM from thr</small><span class="sub2">' + (after > 0.05 ? fmtNM(after) + ' NM after the ' + (fafIdx >= 0 ? 'FAF' : label(lastIdx)) : 'at the ' + (fafIdx >= 0 ? 'FAF' : label(lastIdx))) + '</span>');
+        // where the descent starts, measured from the nearest fix inbound of it (as in the SCDA Calculator)
+        let nb = -1;
+        res.toThr.forEach((d, i) => { if (i <= lastIdx && Number.isFinite(rows[i].a) && d <= res.todDist + 1e-9 && (nb < 0 || d > res.toThr[nb])) nb = i; });
+        const back = nb < 0 ? 0 : res.todDist - res.toThr[nb];
+        let where = nb < 0 ? '' : (back < 0.05 ? 'at ' + label(nb) : fmtNM(back) + ' NM outside ' + label(nb));
+        if (!todOn && fafIdx >= 0) { const af = res.toThr[fafIdx] - res.todDist; where = af < 0.05 ? 'at the FAF' : fmtNM(af) + ' NM after the FAF'; }
+        set('np-tod', fmtNM(res.todDist) + ' <small>NM from thr</small><span class="sub2">at ' + fmtInt(tod) + ' ft' + (where ? ' · ' + where : '') + '</span>');
+        if (todOn && fafIdx >= 0 && Number.isFinite(rows[fafIdx].a) && tod < rows[fafIdx].a) warns.push('The top of descent is below the FAF altitude.');
       }
       if (Number.isFinite(effMins)) {
         if (effMins > res.end) set('np-mda', fmtNM((effMins - res.end) / res.grad) + ' <small>NM from thr</small>');
@@ -806,7 +823,7 @@ function update() {
       }
       for (let i = 0; i <= lastIdx; i++) {
         if (!Number.isFinite(rows[i].a)) continue;
-        const disp = i === lastIdx ? tod : (res.path[i] === tod ? tod : res.path[i] + BUFFER);
+        const disp = res.path[i] === tod ? tod : res.path[i] + BUFFER;
         fixTrs[i].querySelector('[data-o="x"]').textContent = fmtInt(disp);
         if (Math.round(res.path[i] - rows[i].a) < 0) warns.push(label(i) + ': the path is ' + fmtInt(rows[i].a - res.path[i]) + ' ft below the fix altitude. Check the altitude and the distance.');
       }
@@ -930,7 +947,7 @@ function buildReport() {
   L.push('Approach: ' + ((state.appr || '').trim() || '-') + '  (' + R.T.name + ')');
   L.push('Date: ' + now.getFullYear() + '-' + d2(now.getMonth() + 1) + '-' + d2(now.getDate()) + ' ' + d2(now.getHours()) + ':' + d2(now.getMinutes()));
   L.push('');
-  L.push('TDZE ' + (state.tdze || '-') + ' ft   Aerodrome ' + (state.aeroElev || state.tdze || '-') + ' ft   ' + R.T.mins + ' ' + (state.mins || '-') + ' ft');
+  L.push('TDZE ' + (state.tdze || '-') + ' ft   Aerodrome ' + (state.aeroElev || state.tdze || '-') + ' ft   ' + R.T.mins + ' ' + (state.mins || '-') + ' ft' + (R.isNP && state.tod ? '   TOD ' + state.tod + ' ft' : ''));
   if (!R.isNP) L.push('Glide path ' + fmtDec(R.gp.gpa, 2) + ' deg   TCH ' + R.gp.tch + ' ft' + (R.T.path === 'baro' && state.vtemp ? '   Baro-VNAV limit ' + state.vtemp + ' C' : ''));
   L.push('Temperature ' + (state.temp ? state.temp + ' ' + state.tU : '-') + '   Method ' + { capgen: 'CAP GEN', accurate: 'TC Accurate', simplified: 'TC Simplified' }[state.method] + '   ISA ' + txt('r-isa') + '   Deviation ' + txt('r-dev'));
   L.push(R.T.mins + ' today: ' + txt('r-mins'));
@@ -1174,7 +1191,7 @@ $('printBtn').addEventListener('click', () => { try { window.print(); } catch (e
     let fi = Number.isFinite(tod) ? fixes.findIndex(x => num(x.a) === tod) : -1;
     if (fi < 0) for (let i = fixes.length - 1; i >= 0; i--) if (Number.isFinite(num(fixes[i].a))) { fi = i; break; }
     if (fi >= 0) fixes[fi].r = 'FAF';
-    return normalise(Object.assign(blankApproach(), { appr: r.appr, type: guessType(r.appr), tdze: r.thrElev || '', mins: r.mda || '', aeroElev: r.aeroElev || '', fixes: fixes.length ? fixes : [blankFix('FAF')] }));
+    return normalise(Object.assign(blankApproach(), { appr: r.appr, type: guessType(r.appr), tdze: r.thrElev || '', mins: r.mda || '', tod: r.tod || '', aeroElev: r.aeroElev || '', fixes: fixes.length ? fixes : [blankFix('FAF')] }));
   }
   function fromAlt(r) {
     const m = r.altU === 'm', ft = v => { const n = num(v); return Number.isFinite(n) ? String(m ? Math.round(n / 0.3048) : n) : ''; };
@@ -1251,7 +1268,7 @@ loadAll(); update();
 <script>
 (function () {
   var el = document.getElementById('offlineStatus');
-  var CACHE = 'appcalc-v1', NEED = 6, done = false;
+  var CACHE = 'appcalc-v2', NEED = 6, done = false;
   function set(cls, txt) { el.className = 'pill ' + cls; el.textContent = txt; }
   function fail(txt) { if (!done) set('off', txt); }
   if (!('serviceWorker' in navigator)) { set('off', 'This view cannot save the app. Open the site in Safari and add it from there.'); return; }

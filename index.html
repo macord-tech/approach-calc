@@ -391,7 +391,7 @@
 
   <section class="panel" aria-labelledby="h-fix">
     <h2 id="h-fix">Fixes</h2>
-    <p class="hint">From the runway outward. Each distance is from the fix before it; the first is from the threshold. Mark the FAF and the IF: the T fixes descend to the IF, and the IF altitude is held to the glide path intercept.</p>
+    <p class="hint">From the runway outward. Each distance is from the fix before it; the first is from the threshold. Mark the FAF and the IF: the T fixes descend to the IF, and the IF altitude is maintained to the glide path intercept.</p>
     <table class="tbl-fix">
       <colgroup><col class="c-name"><col class="c-role"><col><col><col><col class="np-col"><col class="c-x"></colgroup>
       <thead><tr><th>Fix</th><th>Role</th><th class="num">Published ft</th><th class="num">Dist NM</th><th class="num">Cold corr.</th><th class="num np-col">Cross at</th><th></th></tr></thead>
@@ -466,10 +466,10 @@
       <ul class="notes">
         <li><b>Cold weather correction</b> (every fix, T fix, sector altitude, missed approach altitude and the MDA/DA): CAP GEN altitude correction chart, or TC Accurate / Simplified from AC 500-020. Height is measured above the aerodrome elevation (the altimeter setting source); it defaults to the TDZE. CAP GEN rounds an MDA/DA up to the next 10 ft and any other altitude up to the next 100 ft.</li>
         <li><b>SCDA</b> (LNAV, LOC, VOR, NDB and, for now, Circling; AC 700-028): a constant angle from 50 ft over the TDZE outward through every fix entered, as in the SCDA Calculator. The steepest segment sets the angle, so the path is at or above every fix. The top of descent is optional: when entered, it shows where the path reaches that altitude, measured from the nearest fix inbound of it. "Cross at" adds a 100 ft buffer to the path height at each step-down fix (not used in the calculation).</li>
-        <li><b>Circling</b>: one constant descent from each IAF (or the outermost fix) to the MDA, staying at or above every fix on the way and reaching the MDA at the level-off distance from the threshold (2 NM unless entered), then level at the MDA until visual. The MDA is cold corrected.</li>
-        <li><b>LPV</b>: the vertical guidance comes alive at the fix before the FAF. The descent is worked out to that fix, from the IF and from each IAF, and its altitude is held until the glide path is met.</li>
-        <li><b>T fix to IF</b>: one constant rate of descent from the IAF to the IF altitude at the IF. It is steep enough to stay at or above every fix between; if that means starting down after the IAF, it says how far to hold the IAF altitude first. The crossing altitude at each fix between is shown. Corrected altitudes are used when the temperature is entered.</li>
-        <li><b>Glide slope intercept</b> (ILS, LPV, LNAV/VNAV): the IF altitude is held until the glide slope comes down to it, so it is always met from below, then the glide slope is followed to the DA. The intercept is where the glide slope, from the TCH over the threshold at the published angle, reaches the IF altitude. The FAF is crossed on the glide slope; its height there is shown with the chart altitude and, on a cold day, what the altimeter will read. The ILS glide slope and the LPV path are geometric and do not change with temperature, but the altimeter does: flown at the published altitude on a cold day the aircraft is lower and meets the glide path closer in. Flown at the corrected altitude it meets the path close to the published point.</li>
+        <li><b>Circling</b>: one constant descent from each IAF (or the outermost fix) to the MDA, staying at or above every fix on the way and reaching the MDA at the level-off distance from the threshold (2 NM unless entered), then maintain the MDA until visual. The MDA is cold corrected.</li>
+        <li><b>LPV</b>: the vertical guidance comes alive at the fix before the FAF. The descent is worked out to that fix, from the IF and from each IAF, and its altitude is maintained until the glide path is met.</li>
+        <li><b>T fix to IF</b>: one constant rate of descent from the IAF to the IF altitude at the IF. It is steep enough to stay at or above every fix between; if that means starting down after the IAF, it says where to start down while maintaining the IAF altitude. The crossing altitude at each fix between is shown. Corrected altitudes are used when the temperature is entered.</li>
+        <li><b>Glide slope intercept</b> (ILS, LPV, LNAV/VNAV): the IF altitude is maintained until the glide slope comes down to it, so it is always met from below, then the glide slope is followed to the DA. The intercept is where the glide slope, from the TCH over the threshold at the published angle, reaches the IF altitude. The FAF is crossed on the glide slope; its height there is shown with the chart altitude and, on a cold day, what the altimeter will read. The ILS glide slope and the LPV path are geometric and do not change with temperature, but the altimeter does: flown at the published altitude on a cold day the aircraft is lower and meets the glide path closer in. Flown at the corrected altitude it meets the path close to the published point.</li>
         <li><b>LNAV/VNAV</b>: a baro-VNAV path is flown on the altimeter, so it is flatter and lower when it is cold. The angle shown is an estimate from the ISA deviation. Do not use baro-VNAV below the chart's temperature limit.</li>
       </ul>
     </details>
@@ -912,7 +912,7 @@ function update() {
     R.circ = { lvl: lvl, mFly: mFly };
     if (Number.isFinite(mFly)) set('c-mda', fmtInt(mFly) + ' <small>ft</small>' + (cx && minsCor && minsCor.add ? '<span class="sub2">published ' + fmtInt(pubMins) + ' ft</span>' : ''));
     else warns.push('Enter the MDA.');
-    set('c-lvl', fmtNM(lvl) + ' <small>NM from thr</small><span class="sub2">then hold the MDA until visual</span>');
+    set('c-lvl', fmtNM(lvl) + ' <small>NM from thr</small><span class="sub2">then maintain the MDA until visual</span>');
     // a fix inside the level-off point must not be above the MDA
     fx.forEach((f, i) => { if (Number.isFinite(f.a) && Number.isFinite(dist[i]) && dist[i] <= lvl + 1e-9 && Number.isFinite(pubMins) && f.a > pubMins) warns.push(label(i) + ' (' + fmtInt(f.a) + ' ft) is inside ' + fmtNM(lvl) + ' NM but above the MDA. Level off farther out.'); });
   }
@@ -973,7 +973,7 @@ function update() {
     const vg = fafIdx + 1;
     const vgIdx = (state.type === 'LPV' && fafIdx >= 0 && vg < fx.length && Number.isFinite(fx[vg].a) && (ifIdx < 0 || vg < ifIdx)) ? vg : -1;
     const iIdx = vgIdx >= 0 ? vgIdx : (ifIdx >= 0 && Number.isFinite(fx[ifIdx].a)) ? ifIdx : (fafIdx >= 0 && Number.isFinite(fx[fafIdx].a)) ? fafIdx : fx.findIndex(f => Number.isFinite(f.a));
-    if (ifIdx < 0) warns.push('Mark the IF. Its altitude is held until the glide slope is intercepted.');
+    if (ifIdx < 0) warns.push('Mark the IF. Its altitude is maintained until the glide slope is intercepted.');
     const base = tdze + tch;
     const dAt = alt => (alt - base) / grad;
     R.gp = { gpa: gpa, tch: tch, grad: grad, base: base, iIdx: iIdx, vgIdx: vgIdx };
@@ -984,10 +984,10 @@ function update() {
       const tile = d => fmtNM(d) + ' <small>NM from thr</small>' + (rel(d) ? '<span class="sub2">' + rel(d) + '</span>' : '');
       const dPub = dAt(ia);
       R.gp.ia = ia; R.gp.dPub = dPub; R.gp.fafD = fafD; R.gp.ifD = ifD;
-      set('gp-alt', fmtInt(ia) + ' <small>ft</small><span class="sub2">' + (iIdx === vgIdx ? 'held from ' + label(iIdx) + ' (LPV guidance)' : iIdx === ifIdx ? 'held from ' + label(iIdx) + ' (IF)' : 'held from ' + label(iIdx)) + '</span>' + (fixCor[iIdx] && fixCor[iIdx].add ? '<span class="sub2">today ' + fmtInt(fixCor[iIdx].fin) + ' ft</span>' : ''));
+      set('gp-alt', fmtInt(ia) + ' <small>ft</small><span class="sub2">' + (iIdx === vgIdx ? 'maintained from ' + label(iIdx) + ' (LPV guidance)' : iIdx === ifIdx ? 'maintained from ' + label(iIdx) + ' (IF)' : 'maintained from ' + label(iIdx)) + '</span>' + (fixCor[iIdx] && fixCor[iIdx].add ? '<span class="sub2">today ' + fmtInt(fixCor[iIdx].fin) + ' ft</span>' : ''));
       if (dPub > 0) set('gp-pub', tile(dPub)); else warns.push('The intercept altitude is below the glide slope at the threshold. Check the TDZE, TCH and the IF altitude.');
       // must be met from below: the glide slope has to be above the held altitude where the level segment starts
-      if (dPub > 0 && Number.isFinite(ifD) && dPub > ifD + 0.05) warns.push('At ' + label(iIdx) + ' the glide slope is at ' + fmtInt(base + grad * ifD) + ' ft, below the ' + fmtInt(ia) + ' ft held there, so it would be met from above. The glide slope must be intercepted from below: check the altitudes, distances and angle.');
+      if (dPub > 0 && Number.isFinite(ifD) && dPub > ifD + 0.05) warns.push('At ' + label(iIdx) + ' the glide slope is at ' + fmtInt(base + grad * ifD) + ' ft, below the ' + fmtInt(ia) + ' ft maintained there, so it would be met from above. The glide slope must be intercepted from below: check the altitudes, distances and angle.');
       // the FAF is crossed on the glide slope
       if (Number.isFinite(fafD) && fafIdx !== iIdx) {
         const gsF = base + grad * fafD;
@@ -1004,9 +1004,9 @@ function update() {
         const corAlt = fixCor[iIdx] && Number.isFinite(fixCor[iIdx].fin) ? fixCor[iIdx].fin : ia;
         const dCor = dAt(trueAt(corAlt)), dUnc = dAt(trueAt(ia));
         R.gp.dCor = dCor; R.gp.dUnc = dUnc; R.gp.corAlt = corAlt;
-        set('gp-cor', tile(dCor) + '<span class="sub2">holding ' + fmtInt(corAlt) + ' ft</span>');
-        set('gp-unc', tile(dUnc) + '<span class="sub2">holding ' + fmtInt(ia) + ' ft</span>');
-        if (Number.isFinite(fafD) && dUnc < fafD - 0.05 && fixCor[iIdx] && fixCor[iIdx].add) warns.push('Held at the published ' + fmtInt(ia) + ' ft today, the glide slope is met ' + fmtNM(fafD - dUnc) + ' NM inside ' + fafName + '. Fly the corrected altitude.');
+        set('gp-cor', tile(dCor) + '<span class="sub2">maintaining ' + fmtInt(corAlt) + ' ft</span>');
+        set('gp-unc', tile(dUnc) + '<span class="sub2">maintaining ' + fmtInt(ia) + ' ft</span>');
+        if (Number.isFinite(fafD) && dUnc < fafD - 0.05 && fixCor[iIdx] && fixCor[iIdx].add) warns.push('Maintaining the published ' + fmtInt(ia) + ' ft today, the glide slope is met ' + fmtNM(fafD - dUnc) + ' NM inside ' + fafName + '. Fly the corrected altitude.');
       }
       if (T.path === 'geo' && !cx) { set('gp-cor', '<small>enter the temperature</small>'); set('gp-unc', '<small>enter the temperature</small>'); }
     } else warns.push('Enter the IF altitude.');
@@ -1062,7 +1062,7 @@ function update() {
       let pf = cpts[0];
       cpts.forEach(q => { if (q.x >= cd.tod - 1e-9 && q.x < pf.x) pf = q; });
       const after = pf.x - cd.tod;
-      notes.push('hold ' + fmtInt(cpts[0].a) + ' ft, start down ' + (after < 0.05 ? 'at ' + pf.n : fmtNM(after) + ' NM after ' + pf.n));
+      notes.push('maintain ' + fmtInt(cpts[0].a) + ' ft, start down ' + (after < 0.05 ? 'at ' + pf.n : fmtNM(after) + ' NM after ' + pf.n));
     }
     cpts.slice(1).forEach(q => notes.push('cross ' + q.n + ' at ' + fmtInt(cd.at(q.x)) + ' ft' + (Number.isFinite(q.a) ? ' (min ' + fmtInt(q.a) + ')' : '')));
     R.tdesc.push({ side: title0.replace(/ · $/, ''), names: names, cor: useC, g: cd.g, notes: notes });
@@ -1400,7 +1400,7 @@ function buildReport() {
     L.push('  Angle ' + txt('np-ang') + '   Gradient ' + txt('np-grad') + '   Ratio ' + txt('np-ratio'));
     L.push('  MDA crossing ' + txt('np-mda') + '   Top of descent ' + txt('np-tod') + '   ' + txt('np-backlbl') + ' ' + txt('np-back'));
   } else {
-    L.push('GLIDE PATH INTERCEPT (altitude held from the IF)');
+    L.push('GLIDE PATH INTERCEPT (altitude maintained from the IF)');
     L.push('  Intercept altitude ' + txt('gp-alt'));
     if (R.gp.gsF) L.push('  ' + txt('gp-faflbl') + ': ' + txt('gp-faf'));
     L.push('  Published: ' + txt('gp-pub'));
@@ -1710,7 +1710,7 @@ loadAll(); update();
 <script>
 (function () {
   var el = document.getElementById('offlineStatus');
-  var CACHE = 'appcalc-v18', NEED = 6, done = false;
+  var CACHE = 'appcalc-v19', NEED = 6, done = false;
   function set(cls, txt) { el.className = 'pill ' + cls; el.textContent = txt; }
   function fail(txt) { if (!done) set('off', txt); }
   if (!('serviceWorker' in navigator)) { set('off', 'This view cannot save the app. Open the site in Safari and add it from there.'); return; }

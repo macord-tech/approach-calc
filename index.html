@@ -1498,7 +1498,22 @@ $('printBtn').addEventListener('click', () => { try { window.print(); } catch (e
   const apt = k => { const it = Lb.items[k]; return (it && it.apt) || aptOfName(it ? it.appr || k : k); };
   // a saved approach is filed under its airport and name, so the same name can be used at different airports
   const keyOf = (a, n) => (a && aptOfName(n) !== a ? a + ' ' : '') + n;
+  // tidy older saves: move a leading airport identifier out of the name into the airport field (the saved key stays the same)
+  function tidy() {
+    let changed = false;
+    Object.keys(Lb.items).forEach(k => {
+      const it = Lb.items[k], nm = String(it.appr || k).trim(), a = it.apt || aptOfName(nm);
+      if (!a) return;
+      const rest = aptOfName(nm) === a ? nm.slice(a.length).trim() : nm;
+      if (rest && (rest !== nm || it.apt !== a)) { it.apt = a; it.appr = rest; it.u = Date.now(); changed = true; }
+    });
+    if (changed) store();
+    return changed;
+  }
+  tidy();
   let loadedKey = state._key && Lb.items[state._key] ? state._key : '';
+  // the approach on screen: drop its airport identifier from the name as well
+  if (state.appr && aptOfName(state.appr) && (!state.apt || aptOfName(state.appr) === state.apt)) { state.apt = aptOfName(state.appr); state.appr = state.appr.trim().slice(state.apt.length).trim() || state.appr; save(); }
   const setLoaded = k => { loadedKey = k || ''; state._key = loadedKey; save(); };
   function fill(pick) {
     const names = Object.keys(Lb.items).sort((a, b) => a.localeCompare(b));
@@ -1510,7 +1525,8 @@ $('printBtn').addEventListener('click', () => { try { window.print(); } catch (e
       const og = document.createElement('optgroup'); og.label = g;
       groups[g].forEach(n => {
         const it = Lb.items[n], o = document.createElement('option');
-        const shown = it.apt && aptOfName(n) === it.apt && !aptOfName(it.appr || '') ? (it.appr || n) : n;
+        const nm0 = String(it.appr || n).trim();
+        const shown = g !== 'Other' && aptOfName(nm0) === g ? (nm0.slice(g.length).trim() || nm0) : nm0;
         o.value = n; o.textContent = shown + (TYPES[it.type] && n.toUpperCase().indexOf(TYPES[it.type].name.toUpperCase()) < 0 ? '  ·  ' + TYPES[it.type].name : '');
         og.appendChild(o);
       });
@@ -1618,7 +1634,7 @@ $('printBtn').addEventListener('click', () => { try { window.print(); } catch (e
       if (!SY.gistId) { SY.gistId = (await findGists([GIST_FILE]))[GIST_FILE] || ''; saveSY(); }
       const remote = SY.gistId ? await readGistFile(SY.gistId, GIST_FILE) : null;
       const before = JSON.stringify(Lb);
-      if (remote) Lb = merge(Lb, remote);
+      if (remote) { Lb = merge(Lb, remote); tidy(); }
       const content = JSON.stringify(Lb);
       if (!SY.gistId) {
         const g = await gh('POST', '/gists', { description: GIST_DESC, public: false, files: { [GIST_FILE]: { content } } });
@@ -1750,7 +1766,7 @@ loadAll(); update();
 <script>
 (function () {
   var el = document.getElementById('offlineStatus');
-  var CACHE = 'appcalc-v22', NEED = 6, done = false;
+  var CACHE = 'appcalc-v23', NEED = 6, done = false;
   function set(cls, txt) { el.className = 'pill ' + cls; el.textContent = txt; }
   function fail(txt) { if (!done) set('off', txt); }
   if (!('serviceWorker' in navigator)) { set('off', 'This view cannot save the app. Open the site in Safari and add it from there.'); return; }

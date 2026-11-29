@@ -443,7 +443,7 @@
       </dl>
     </div>
     <div id="tDescBox" hidden>
-      <h3>T fix to IF descent <small style="text-transform:none;letter-spacing:0">(ft/min at ground speed)</small></h3>
+      <h3><span id="tDescTitle">T fix to IF descent</span> <small style="text-transform:none;letter-spacing:0">(ft/min at ground speed)</small></h3>
       <div id="tDesc"></div>
     </div>
     <h3>Rate of descent <span id="rateWhat">on the SCDA</span> <small style="text-transform:none;letter-spacing:0">(ft/min at ground speed)</small></h3>
@@ -455,6 +455,7 @@
       <ul class="notes">
         <li><b>Cold weather correction</b> (every fix, T fix, sector altitude, missed approach altitude and the MDA/DA): CAP GEN altitude correction chart, or TC Accurate / Simplified from AC 500-020. Height is measured above the aerodrome elevation (the altimeter setting source); it defaults to the TDZE. CAP GEN rounds an MDA/DA up to the next 10 ft and any other altitude up to the next 100 ft.</li>
         <li><b>SCDA</b> (LNAV, LOC, LOC/BC, VOR, NDB; AC 700-028): a constant angle from 50 ft over the TDZE outward through every fix entered, as in the SCDA Calculator. The steepest segment sets the angle, so the path is at or above every fix. The top of descent is optional: when entered, it shows where the path reaches that altitude, measured from the nearest fix inbound of it. "Cross at" adds a 100 ft buffer to the path height at each step-down fix (not used in the calculation).</li>
+        <li><b>LPV</b>: the vertical guidance comes alive at the fix before the FAF. The descent is worked out to that fix, from the IF and from each IAF, and its altitude is held until the glide path is met.</li>
         <li><b>T fix to IF</b>: one constant rate of descent from the IAF to the IF altitude at the IF. It is steep enough to stay at or above every fix between; if that means starting down after the IAF, it says how far to hold the IAF altitude first. The crossing altitude at each fix between is shown. Corrected altitudes are used when the temperature is entered.</li>
         <li><b>Glide slope intercept</b> (ILS, LPV, LNAV/VNAV): the IF altitude is held until the glide slope comes down to it, so it is always met from below, then the glide slope is followed to the DA. The intercept is where the glide slope, from the TCH over the threshold at the published angle, reaches the IF altitude. The FAF is crossed on the glide slope; its height there is shown with the chart altitude and, on a cold day, what the altimeter will read. The ILS glide slope and the LPV path are geometric and do not change with temperature, but the altimeter does: flown at the published altitude on a cold day the aircraft is lower and meets the glide path closer in. Flown at the corrected altitude it meets the path close to the published point.</li>
         <li><b>LNAV/VNAV</b>: a baro-VNAV path is flown on the altimeter, so it is flatter and lower when it is cold. The angle shown is an estimate from the ISA deviation. Do not use baro-VNAV below the chart's temperature limit.</li>
@@ -941,11 +942,14 @@ function update() {
     // The aircraft arrives at the IF at its altitude and holds it until the glide slope comes down to it
     // (always intercepted from below), then follows the glide slope to the DA. The FAF is crossed on the glide slope.
     const ifIdx = fx.findIndex(f => f.r === 'IF');
-    const iIdx = (ifIdx >= 0 && Number.isFinite(fx[ifIdx].a)) ? ifIdx : (fafIdx >= 0 && Number.isFinite(fx[fafIdx].a)) ? fafIdx : fx.findIndex(f => Number.isFinite(f.a));
+    // LPV: the vertical guidance comes alive at the fix before the FAF, so that is where the descent goes to and the altitude is held from
+    const vg = fafIdx + 1;
+    const vgIdx = (state.type === 'LPV' && fafIdx >= 0 && vg < fx.length && Number.isFinite(fx[vg].a) && (ifIdx < 0 || vg < ifIdx)) ? vg : -1;
+    const iIdx = vgIdx >= 0 ? vgIdx : (ifIdx >= 0 && Number.isFinite(fx[ifIdx].a)) ? ifIdx : (fafIdx >= 0 && Number.isFinite(fx[fafIdx].a)) ? fafIdx : fx.findIndex(f => Number.isFinite(f.a));
     if (ifIdx < 0) warns.push('Mark the IF. Its altitude is held until the glide slope is intercepted.');
     const base = tdze + tch;
     const dAt = alt => (alt - base) / grad;
-    R.gp = { gpa: gpa, tch: tch, grad: grad, base: base, iIdx: iIdx };
+    R.gp = { gpa: gpa, tch: tch, grad: grad, base: base, iIdx: iIdx, vgIdx: vgIdx };
     if (iIdx >= 0 && Number.isFinite(fx[iIdx].a)) {
       const ia = fx[iIdx].a, fafD = fafIdx >= 0 ? dist[fafIdx] : NaN, ifD = dist[iIdx];
       const fafName = fafIdx >= 0 ? label(fafIdx) : 'the FAF';
@@ -953,7 +957,7 @@ function update() {
       const tile = d => fmtNM(d) + ' <small>NM from thr</small>' + (rel(d) ? '<span class="sub2">' + rel(d) + '</span>' : '');
       const dPub = dAt(ia);
       R.gp.ia = ia; R.gp.dPub = dPub; R.gp.fafD = fafD; R.gp.ifD = ifD;
-      set('gp-alt', fmtInt(ia) + ' <small>ft</small><span class="sub2">' + (iIdx === ifIdx ? 'held from ' + label(iIdx) + ' (IF)' : 'held from ' + label(iIdx)) + '</span>' + (fixCor[iIdx] && fixCor[iIdx].add ? '<span class="sub2">today ' + fmtInt(fixCor[iIdx].fin) + ' ft</span>' : ''));
+      set('gp-alt', fmtInt(ia) + ' <small>ft</small><span class="sub2">' + (iIdx === vgIdx ? 'held from ' + label(iIdx) + ' (LPV guidance)' : iIdx === ifIdx ? 'held from ' + label(iIdx) + ' (IF)' : 'held from ' + label(iIdx)) + '</span>' + (fixCor[iIdx] && fixCor[iIdx].add ? '<span class="sub2">today ' + fmtInt(fixCor[iIdx].fin) + ' ft</span>' : ''));
       if (dPub > 0) set('gp-pub', tile(dPub)); else warns.push('The intercept altitude is below the glide slope at the threshold. Check the TDZE, TCH and the IF altitude.');
       // must be met from below: the glide slope has to be above the held altitude where the level segment starts
       if (dPub > 0 && Number.isFinite(ifD) && dPub > ifD + 0.05) warns.push('At ' + label(iIdx) + ' the glide slope is at ' + fmtInt(base + grad * ifD) + ' ft, below the ' + fmtInt(ia) + ' ft held there, so it would be met from above. The glide slope must be intercepted from below: check the altitudes, distances and angle.');
@@ -990,40 +994,47 @@ function update() {
       if (cx && !Number.isFinite(lim)) warns.push('Enter the chart\'s baro-VNAV temperature limit to check it.');
     }
   }
-  // ---- T fix to IF: the descent needed to be at the IF at its altitude
+  // ---- T fix to IF (or, on an LPV, to the fix where the vertical guidance comes alive): one constant rate of descent
   const ifI = fx.findIndex(f => f.r === 'IF');
   const tUse = !!cx && (!isNP || state.use === 'corr');
-  R.tdesc = [];
+  const tgI = (R.gp && R.gp.vgIdx >= 0) ? R.gp.vgIdx : ifI;
+  R.tdesc = []; R.tgName = tgI >= 0 ? label(tgI) : ''; R.tgLpv = tgI !== ifI;
   const tBox = [];
-  if (tf.some(t => Number.isFinite(t.a))) {
-    if (ifI < 0 || !Number.isFinite(fx[ifI].a)) warns.push('Mark the IF and enter its altitude to work out the descent from the T fixes.');
-    else tf.forEach((t, i) => {
-      if (!Number.isFinite(t.a)) return;
-      const side = i ? 'Right' : 'Left', nm = t.n || 'IAF';
-      // IAF, the fixes between, then the IF: one constant rate of descent the whole way
-      const legPts = [{ n: nm, a: t.a, d: t.d, c: tCor[i] }].concat(t.steps.map((x, j) => ({ n: x.n || 'Fix ' + (j + 1), a: x.a, d: x.d, c: tStepCor[i][j] })));
-      const okC = r => r && Number.isFinite(r.fin);
-      const useC = tUse && okC(fixCor[ifI]) && legPts.every(q => !Number.isFinite(q.a) || okC(q.c));
-      const alt = q => useC && okC(q.c) ? q.c.fin : q.a;
-      const ifAlt = useC ? fixCor[ifI].fin : fx[ifI].a;
-      const names = legPts.map(q => q.n).concat([label(ifI)]);
-      const title = '<b>' + side + ' · ' + names.map(esc).join(' → ') + '</b>' + (useC ? ' <small class="hint">corrected</small>' : '');
-      const span = SPEEDS.length;
-      if (legPts.some(q => !(q.d > 0))) { tBox.push('<tr class="tfirst"><td class="wide" data-l="Leg">' + title + '</td><td class="tnote" colspan="' + span + '">enter the distances</td></tr>'); return; }
-      let x = legPts.reduce((a, q) => a + q.d, 0);
-      const cpts = legPts.map(q => { const r = { n: q.n, a: alt(q), x: x }; x -= q.d; return r; });
-      const cd = constDescent(cpts, ifAlt);
-      if (!cd) { tBox.push('<tr class="tfirst"><td class="wide" data-l="Leg">' + title + '</td><td class="tnote" colspan="' + span + '">enter the altitudes</td></tr>'); return; }
-      if (cd.level) { tBox.push('<tr class="tfirst"><td class="wide" data-l="Leg">' + title + '</td><td class="tnote" colspan="' + span + '">level, no descent</td></tr>'); R.tdesc.push({ side: side, names: names, cor: useC, level: true }); return; }
-      // what the constant descent does at each fix between
-      const notes = [];
-      if (cd.hold > 0.05) notes.push('hold ' + fmtInt(cpts[0].a) + ' ft for ' + fmtNM(cd.hold) + ' NM after ' + esc(cpts[0].n) + ', then descend');
-      cpts.slice(1).forEach(q => { if (Number.isFinite(q.a)) notes.push('cross ' + esc(q.n) + ' at ' + fmtInt(cd.at(q.x)) + ' ft (min ' + fmtInt(q.a) + ')'); else notes.push('cross ' + esc(q.n) + ' at ' + fmtInt(cd.at(q.x)) + ' ft'); });
-      R.tdesc.push({ side: side, names: names, cor: useC, g: cd.g, notes: notes.map(t => t.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')) });
-      tBox.push('<tr class="tfirst"><td class="wide" data-l="Leg">' + title + (notes.length ? '<span class="tsub">' + notes.join(' · ') + '</span>' : '') + '</td>' +
-        SPEEDS.map(k => '<td class="num" data-l="' + k + ' kt"><span class="out">' + fmtInt(rateFpm(cd.g, k)) + '</span></td>').join('') + '</tr>');
-    });
+  const okC = r => r && Number.isFinite(r.fin);
+  // the fixes from the IF in to the target, each with its distance to the next one inward
+  const via = [];
+  if (ifI >= 0) for (let k = ifI; k > tgI; k--) via.push({ n: label(k), a: fx[k].a, d: fx[k].d, c: fixCor[k], fix: true });
+  function descentRow(title0, legPts) {
+    const useC = tUse && okC(fixCor[tgI]) && legPts.every(q => !Number.isFinite(q.a) || okC(q.c));
+    const alt = q => useC && okC(q.c) ? q.c.fin : q.a;
+    const lo = useC ? fixCor[tgI].fin : fx[tgI].a;
+    const names = legPts.map(q => q.n).concat([label(tgI)]);
+    const title = '<b>' + title0 + names.map(esc).join(' → ') + '</b>' + (useC ? ' <small class="hint">corrected</small>' : '');
+    const span = SPEEDS.length;
+    if (legPts.some(q => !(q.d > 0))) { tBox.push('<tr class="tfirst"><td class="wide" data-l="Leg">' + title + '</td><td class="tnote" colspan="' + span + '">enter the distances</td></tr>'); return; }
+    let x = legPts.reduce((a, q) => a + q.d, 0);
+    const cpts = legPts.map(q => { const r = { n: q.n, a: alt(q), x: x }; x -= q.d; return r; });
+    const cd = constDescent(cpts, lo);
+    if (!cd) { tBox.push('<tr class="tfirst"><td class="wide" data-l="Leg">' + title + '</td><td class="tnote" colspan="' + span + '">enter the altitudes</td></tr>'); return; }
+    if (cd.level) { tBox.push('<tr class="tfirst"><td class="wide" data-l="Leg">' + title + '</td><td class="tnote" colspan="' + span + '">level, no descent</td></tr>'); R.tdesc.push({ side: title0.replace(/ · $/, ''), names: names, cor: useC, level: true }); return; }
+    const notes = [];
+    if (cd.hold > 0.05) notes.push('hold ' + fmtInt(cpts[0].a) + ' ft for ' + fmtNM(cd.hold) + ' NM after ' + cpts[0].n + ', then descend');
+    cpts.slice(1).forEach(q => notes.push('cross ' + q.n + ' at ' + fmtInt(cd.at(q.x)) + ' ft' + (Number.isFinite(q.a) ? ' (min ' + fmtInt(q.a) + ')' : '')));
+    R.tdesc.push({ side: title0.replace(/ · $/, ''), names: names, cor: useC, g: cd.g, notes: notes });
+    tBox.push('<tr class="tfirst"><td class="wide" data-l="Leg">' + title + (notes.length ? '<span class="tsub">' + notes.map(esc).join(' · ') + '</span>' : '') + '</td>' +
+      SPEEDS.map(k => '<td class="num" data-l="' + k + ' kt"><span class="out">' + fmtInt(rateFpm(cd.g, k)) + '</span></td>').join('') + '</tr>');
   }
+  if (tgI >= 0 && Number.isFinite(fx[tgI].a)) {
+    // on an LPV, from the IF itself to the guidance fix
+    if (R.tgLpv && via.length) descentRow('IF · ', via);
+    tf.forEach((t, i) => {
+      if (!Number.isFinite(t.a)) return;
+      const side = i ? 'Right' : 'Left';
+      const legPts = [{ n: t.n || 'IAF', a: t.a, d: t.d, c: tCor[i] }].concat(t.steps.map((x, j) => ({ n: x.n || 'Fix ' + (j + 1), a: x.a, d: x.d, c: tStepCor[i][j] })), via);
+      descentRow(side + ' · ', legPts);
+    });
+  } else if (tf.some(t => Number.isFinite(t.a))) warns.push('Mark the IF and enter its altitude to work out the descent from the T fixes.');
+  $('tDescTitle').textContent = R.tgLpv ? 'Descent to ' + R.tgName + ' (LPV guidance)' : 'T fix to IF descent';
   $('tDesc').innerHTML = tBox.length ? '<table class="ttable"><thead><tr><th>Leg</th>' + SPEEDS.map(k => '<th class="num">' + k + ' kt</th>').join('') + '</tr></thead><tbody>' + tBox.join('') + '</tbody></table>' : ''; $('tDescBox').hidden = !tBox.length;
   $('rateWhat').textContent = isNP ? 'on the SCDA' : 'on the glide path';
   if (Number.isFinite(grad) && grad > 0) $('rates').innerHTML = SPEEDS.map(s => '<div class="rate"><span class="gs">' + s + ' KT</span><span class="fpm">' + fmtInt(rateFpm(grad, s)) + '</span></div>').join('');
@@ -1225,16 +1236,18 @@ function drawDiagram(R) {
     s += '<line x1="' + X(0) + '" y1="' + Y(gp.base) + '" x2="' + X(dEnd) + '" y2="' + Y(gp.base + gp.grad * dEnd) + '" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="8 5"/>';
     if (Number.isFinite(gp.dPub) && gp.dPub > 0) {
       const iD = R.dist[gp.iIdx];
-      const chain = pts.filter(p => !p.t && p.i >= gp.iIdx && p.d > gp.dPub).sort((a, b) => b.d - a.d).filter(p => ifI < 0 || p.i <= ifI);
-      const starts = tChains.length ? tChains : (chain.length ? [[chain[0]]] : []);
-      starts.forEach(tc => {
-        const st = tc[0];
+      // the profile: from each IAF (or the IF) one constant descent to the fix the altitude is held from, then level to the intercept
+      const tgt = pts.find(p => !p.t && p.i === gp.iIdx);
+      const via = pts.filter(p => !p.t && p.i > gp.iIdx && (ifI < 0 || p.i <= ifI)).sort((a, b) => b.d - a.d);
+      const starts = tChains.length ? tChains.map(tc => tc.concat(via)) : (via.length ? [via] : (tgt ? [[tgt]] : []));
+      starts.forEach(seq => {
+        const st = seq[0];
         let d = 'M' + X(st.d) + ' ' + Y(st.a);
-        if (st.t && ifI >= 0 && Number.isFinite(R.fx[ifI].a)) {
-          const cd = constDescent(tc.map(q => ({ a: q.noAlt ? NaN : q.a, x: q.d - R.dist[ifI] })), R.fx[ifI].a);
-          if (cd && !cd.level && cd.hold > 0.05) d += ' L' + X(R.dist[ifI] + cd.tod) + ' ' + Y(st.a);
+        if (tgt && st !== tgt) {
+          const cd = constDescent(seq.map(q => ({ a: q.noAlt ? NaN : q.a, x: q.d - tgt.d })), tgt.a);
+          if (cd && !cd.level && cd.hold > 0.05) d += ' L' + X(tgt.d + cd.tod) + ' ' + Y(st.a);
+          d += ' L' + X(tgt.d) + ' ' + Y(tgt.a);
         }
-        chain.forEach(p => { if (p !== st) d += ' L' + X(p.d) + ' ' + Y(p.a); });
         d += ' L' + X(gp.dPub) + ' ' + Y(gp.ia) + (Number.isFinite(gp.dDA) && gp.dDA < gp.dPub ? ' L' + X(gp.dDA) + ' ' + Y(gp.base + gp.grad * gp.dDA) : ' L' + X(0) + ' ' + Y(gp.base));
         s += '<path d="' + d + '" fill="none" stroke="var(--ink)" stroke-width="3" stroke-linejoin="round"/>';
       });
@@ -1319,7 +1332,7 @@ function buildReport() {
     else L.push('  Baro-VNAV path today: ' + txt('gp-vnav'));
   }
   if (R.tdesc.length) {
-    L.push(''); L.push('T FIX TO IF DESCENT');
+    L.push(''); L.push(R.tgLpv ? 'DESCENT TO ' + R.tgName.toUpperCase() + ' (LPV GUIDANCE)' : 'T FIX TO IF DESCENT');
     R.tdesc.forEach(t => {
       L.push('  ' + t.side + ' ' + t.names.join(' to ') + (t.cor ? ' (corrected)' : '') + ': ' + (t.level ? 'level' : SPEEDS.map(k => k + ' kt ' + fmtInt(rateFpm(t.g, k))).join(', ') + ' ft/min'));
       (t.notes || []).forEach(x => L.push('    ' + x));
@@ -1621,7 +1634,7 @@ loadAll(); update();
 <script>
 (function () {
   var el = document.getElementById('offlineStatus');
-  var CACHE = 'appcalc-v13', NEED = 6, done = false;
+  var CACHE = 'appcalc-v14', NEED = 6, done = false;
   function set(cls, txt) { el.className = 'pill ' + cls; el.textContent = txt; }
   function fail(txt) { if (!done) set('off', txt); }
   if (!('serviceWorker' in navigator)) { set('off', 'This view cannot save the app. Open the site in Safari and add it from there.'); return; }

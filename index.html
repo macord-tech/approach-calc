@@ -226,6 +226,13 @@
   .export { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--rule); }
   .export-text { width: 100%; min-height: 220px; margin-top: 8px; font-family: var(--f-data); font-size: 13px; background: var(--field); color: var(--ink); border: 1px solid var(--rule); border-radius: 4px; padding: 8px; }
   .foot { color: var(--muted); font-size: 13px; margin: 0; }
+  .howbox { margin-top: 16px; border: 1px solid var(--rule); border-radius: 6px; background: var(--field); padding: 0 14px; }
+  .howbox > summary { list-style: none; justify-content: space-between; font-family: var(--f-display); font-weight: 600; font-size: 16px; letter-spacing: .08em; text-transform: uppercase; min-height: 48px; }
+  .howbox > summary::-webkit-details-marker { display: none; }
+  .howbox > summary::after { content: "+"; font-family: var(--f-data); font-size: 24px; font-weight: 600; color: var(--accent); line-height: 1; }
+  .howbox[open] > summary::after { content: "\2212"; }
+  .howbox .notes { padding-bottom: 14px; margin-top: 0; }
+  @media print { .howbox { display: none !important; } }
   [hidden] { display: none !important; }
   @media print {
     :root, :root:not([data-theme="light"]), :root[data-theme="dark"], :root[data-theme="light"] { color-scheme: light; --paper:#fff; --surface:#fff; --field:#fff; --ink:#000; --muted:#444; --rule:#999; --accent:#000; --accent-bg:#e6e6e6; --crit:#000; --warn:#000; --label:#333; }
@@ -421,8 +428,8 @@
     <div class="rates" id="rates"></div>
     <div class="diagram" id="diagram" hidden></div>
     <div class="warn" id="warn" aria-live="polite"></div>
-    <details>
-      <summary>How this is worked out</summary>
+    <details class="howbox">
+      <summary>How It Works</summary>
       <ul class="notes">
         <li><b>Cold weather correction</b> (every fix, T fix, sector altitude and the MDA/DA): CAP GEN altitude correction chart, or TC Accurate / Simplified from AC 500-020. Height is measured above the aerodrome elevation (the altimeter setting source); it defaults to the TDZE. CAP GEN rounds an MDA/DA up to the next 10 ft and any other altitude up to the next 100 ft.</li>
         <li><b>SCDA</b> (LNAV, LOC, LOC/BC, VOR, NDB; AC 700-028): a constant angle from 50 ft over the TDZE outward through every fix entered, as in the SCDA Calculator. The steepest segment sets the angle, so the path is at or above every fix. The top of descent is optional: when entered, it shows where the path reaches that altitude, measured from the nearest fix inbound of it. "Cross at" adds a 100 ft buffer to the path height at each step-down fix (not used in the calculation).</li>
@@ -1451,7 +1458,7 @@ loadAll(); update();
 <script>
 (function () {
   var el = document.getElementById('offlineStatus');
-  var CACHE = 'appcalc-v6', NEED = 6, done = false;
+  var CACHE = 'appcalc-v7', NEED = 6, done = false;
   function set(cls, txt) { el.className = 'pill ' + cls; el.textContent = txt; }
   function fail(txt) { if (!done) set('off', txt); }
   if (!('serviceWorker' in navigator)) { set('off', 'This view cannot save the app. Open the site in Safari and add it from there.'); return; }

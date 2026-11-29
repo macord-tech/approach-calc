@@ -205,6 +205,11 @@
   .tile { background: var(--field); border: 1px solid var(--rule); border-left: 4px solid var(--accent); border-radius: 6px; padding: 8px 12px; min-width: 0; }
   .tile.key { border-left-color: var(--label); }
   .wide-tile { grid-column: 1 / -1; }
+  .ttable { margin-bottom: 6px; }
+  .ttable tr.tfirst td { border-top: 2px solid var(--rule); }
+  .ttable td { padding: 8px 6px; }
+  .ttable .tnote { color: var(--muted); font-size: 14px; text-align: right; }
+  .ttable small.hint { display: inline; margin: 0; font-size: 12px; }
   .legs { display: grid; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--rule); }
   .leg { font-family: var(--f-body); font-weight: 500; font-size: 14px; color: var(--ink); line-height: 1.35; }
   .warnline { color: var(--warn) !important; font-weight: 600 !important; }
@@ -389,7 +394,7 @@
 
     <div class="tcols"><div>
   <h3>T fixes (IAFs)</h3>
-    <p class="hint">Toward the IF: each distance is to the next point, and the last one is to the IF. Use “+ Point” for a fix between the IAF and the IF.</p>
+    <p class="hint">Toward the IF: each distance is to the next point, and the last one is to the IF. Use “+ Fix” for a fix between the IAF and the IF.</p>
     <table>
       <thead><tr><th>Side</th><th>Fix</th><th class="num">Published ft</th><th class="num">To next NM</th><th class="num">Cold corr.</th><th></th></tr></thead>
       <tbody id="tRows"></tbody>
@@ -428,8 +433,8 @@
       </dl>
     </div>
     <div id="tDescBox" hidden>
-      <h3>T fix to IF descent</h3>
-      <div class="tiles" id="tDesc"></div>
+      <h3>T fix to IF descent <small style="text-transform:none;letter-spacing:0">(ft/min at ground speed)</small></h3>
+      <div id="tDesc"></div>
     </div>
     <h3>Rate of descent <span id="rateWhat">on the SCDA</span> <small style="text-transform:none;letter-spacing:0">(ft/min at ground speed)</small></h3>
     <div class="rates" id="rates"></div>
@@ -440,7 +445,7 @@
       <ul class="notes">
         <li><b>Cold weather correction</b> (every fix, T fix, sector altitude and the MDA/DA): CAP GEN altitude correction chart, or TC Accurate / Simplified from AC 500-020. Height is measured above the aerodrome elevation (the altimeter setting source); it defaults to the TDZE. CAP GEN rounds an MDA/DA up to the next 10 ft and any other altitude up to the next 100 ft.</li>
         <li><b>SCDA</b> (LNAV, LOC, LOC/BC, VOR, NDB; AC 700-028): a constant angle from 50 ft over the TDZE outward through every fix entered, as in the SCDA Calculator. The steepest segment sets the angle, so the path is at or above every fix. The top of descent is optional: when entered, it shows where the path reaches that altitude, measured from the nearest fix inbound of it. "Cross at" adds a 100 ft buffer to the path height at each step-down fix (not used in the calculation).</li>
-        <li><b>T fix to IF</b>: the gradient, angle and rate of descent needed to leave a T fix at its altitude and be at the IF at the IF altitude (corrected altitudes when the temperature is entered). With points between the IAF and the IF, each leg is also worked out, and a warning shows if one constant descent would go below a point.</li>
+        <li><b>T fix to IF</b>: the rate of descent needed on each leg, from the T fix through any fixes between, to be at each next fix at its altitude and at the IF at the IF altitude. Corrected altitudes are used when the temperature is entered.</li>
         <li><b>Glide slope intercept</b> (ILS, LPV, LNAV/VNAV): the IF altitude is held until the glide slope comes down to it, so it is always met from below, then the glide slope is followed to the DA. The intercept is where the glide slope, from the TCH over the threshold at the published angle, reaches the IF altitude. The FAF is crossed on the glide slope; its height there is shown with the chart altitude and, on a cold day, what the altimeter will read. The ILS glide slope and the LPV path are geometric and do not change with temperature, but the altimeter does: flown at the published altitude on a cold day the aircraft is lower and meets the glide path closer in. Flown at the corrected altitude it meets the path close to the published point.</li>
         <li><b>LNAV/VNAV</b>: a baro-VNAV path is flown on the altimeter, so it is flatter and lower when it is cold. The angle shown is an estimate from the ISA deviation. Do not use baro-VNAV below the chart's temperature limit.</li>
       </ul>
@@ -710,7 +715,7 @@ function buildT() {
     const side = i ? 'Right' : 'Left';
     const tr = document.createElement('tr');
     tr.innerHTML = '<td data-l="Side"><b>' + side + '</b></td>' + cells('IAF', side + ' IAF') +
-      '<td class="del"><button type="button" class="btn small addpt" aria-label="Add a point between the ' + side.toLowerCase() + ' IAF and the IF">+ Point</button></td>';
+      '<td class="del"><button type="button" class="btn small addpt" aria-label="Add a fix between the ' + side.toLowerCase() + ' IAF and the IF">+ Fix</button></td>';
     inputs(tr, f);
     tr.querySelector('.addpt').addEventListener('click', () => { f.steps.push({ n: '', a: '', d: '' }); buildT(); changed(); const ins = tBody.querySelectorAll('tr[data-side="' + i + '"] [data-k="n"]'); ins[ins.length - 1].focus(); });
     tBody.appendChild(tr);
@@ -963,39 +968,30 @@ function update() {
     if (ifI < 0 || !Number.isFinite(fx[ifI].a)) warns.push('Mark the IF and enter its altitude to work out the descent from the T fixes.');
     else tf.forEach((t, i) => {
       if (!Number.isFinite(t.a)) return;
-      const side = i ? 'Right' : 'Left', nm = t.n || 'IAF', head = side + ' · ' + esc(nm) + ' → ' + esc(label(ifI));
-      // the leg: IAF, the points between, then the IF
-      const legPts = [{ n: nm, a: t.a, d: t.d, c: tCor[i] }].concat(t.steps.map((x, j) => ({ n: x.n || 'Point ' + (j + 1), a: x.a, d: x.d, c: tStepCor[i][j] })));
+      const side = i ? 'Right' : 'Left', nm = t.n || 'IAF';
+      // IAF, the fixes between, then the IF: one rate of descent per leg
+      const legPts = [{ n: nm, a: t.a, d: t.d, c: tCor[i] }].concat(t.steps.map((x, j) => ({ n: x.n || 'Fix ' + (j + 1), a: x.a, d: x.d, c: tStepCor[i][j] })));
       const okC = r => r && Number.isFinite(r.fin);
       const useC = tUse && okC(fixCor[ifI]) && legPts.every(q => !Number.isFinite(q.a) || okC(q.c));
       const alt = q => useC && okC(q.c) ? q.c.fin : q.a;
-      const lo = useC ? fixCor[ifI].fin : fx[ifI].a;
-      if (legPts.some(q => !(q.d > 0))) { tBox.push('<div class="tile"><dt>' + head + '</dt><dd><small>enter the distance from each point to the next</small></dd></div>'); return; }
-      const total = legPts.reduce((a, q) => a + q.d, 0), hi = alt(legPts[0]);
-      const g = (hi - lo) / total;
-      if (!(g > 0)) { tBox.push('<div class="tile"><dt>' + head + '</dt><dd><small>no descent</small><span class="sub2">' + fmtInt(hi) + ' ft is at or below the IF altitude</span></dd></div>'); R.tdesc.push({ side: side, nm: nm, none: true }); return; }
-      const ang = Math.atan(g / FT_PER_NM) * 180 / Math.PI;
-      // legs, point to point, and a check that one constant descent stays at or above each point between
       const legs = [];
-      let toIF = total;
-      const below = [];
       legPts.forEach((q, j) => {
-        const nx = legPts[j + 1], a1 = alt(q), a2 = nx ? alt(nx) : lo, nmTo = nx ? nx.n : label(ifI);
-        if (j > 0 && Number.isFinite(a1) && lo + g * toIF < a1 - 0.5) below.push(q.n);
-        toIF -= q.d;
-        if (Number.isFinite(a1) && Number.isFinite(a2)) { const lg = (a1 - a2) / q.d; legs.push({ from: q.n, to: nmTo, a1: a1, a2: a2, d: q.d, g: lg }); }
+        const nx = legPts[j + 1], a1 = alt(q), a2 = nx ? alt(nx) : (useC ? fixCor[ifI].fin : fx[ifI].a);
+        legs.push({ from: q.n, to: nx ? nx.n : label(ifI), a1: a1, a2: a2, d: q.d, g: (q.d > 0 && Number.isFinite(a1) && Number.isFinite(a2)) ? (a1 - a2) / q.d : NaN });
       });
-      R.tdesc.push({ side: side, nm: nm, g: g, ang: ang, hi: hi, lo: lo, d: total, cor: useC, legs: t.steps.length ? legs : [], below: below });
-      const rates = gg => SPEEDS.map(k => k + ' kt ' + fmtInt(rateFpm(gg, k))).join(' · ') + ' ft/min';
-      let h = '<div class="tile wide-tile"><dt>' + head + '</dt><dd>' + fmtInt(g) + ' <small>ft/NM · ' + fmtDec(ang, 2) + '°' + (t.steps.length ? ' · constant descent' : '') + '</small>' +
-        '<span class="sub2">' + fmtInt(hi) + ' → ' + fmtInt(lo) + ' ft in ' + fmtNM(total) + ' NM' + (useC ? ' (corrected)' : '') + '</span>' +
-        '<span class="sub2">' + rates(g) + '</span>';
-      if (below.length) h += '<span class="sub2 warnline">A constant descent goes below ' + below.map(esc).join(', ') + '. Descend leg by leg.</span>';
-      if (t.steps.length) h += '<span class="legs">' + legs.map(l => '<span class="leg"><b>' + esc(l.from) + ' → ' + esc(l.to) + '</b> ' + (l.g > 0 ? fmtInt(l.g) + ' ft/NM · ' + fmtDec(Math.atan(l.g / FT_PER_NM) * 180 / Math.PI, 2) + '°' : 'level') + ' · ' + fmtInt(l.a1) + ' → ' + fmtInt(l.a2) + ' ft in ' + fmtNM(l.d) + ' NM' + (l.g > 0 ? '<br>' + rates(l.g) : '') + '</span>').join('') + '</span>';
-      tBox.push(h + '</dd></div>');
+      R.tdesc.push({ side: side, nm: nm, cor: useC, legs: legs });
+      legs.forEach((l, j) => {
+        const name = '<b>' + (j ? '' : side + ' · ') + esc(l.from) + ' → ' + esc(l.to) + '</b>';
+        let cells;
+        if (!(l.d > 0)) cells = '<td class="tnote" colspan="' + SPEEDS.length + '">enter the distance</td>';
+        else if (!Number.isFinite(l.g)) cells = '<td class="tnote" colspan="' + SPEEDS.length + '">enter the altitudes</td>';
+        else if (!(l.g > 0)) cells = '<td class="tnote" colspan="' + SPEEDS.length + '">level, no descent</td>';
+        else cells = SPEEDS.map(k => '<td class="num" data-l="' + k + ' kt"><span class="out">' + fmtInt(rateFpm(l.g, k)) + '</span></td>').join('');
+        tBox.push('<tr' + (j ? '' : ' class="tfirst"') + '><td class="wide" data-l="Leg">' + name + (useC && j === 0 ? ' <small class="hint">corrected</small>' : '') + '</td>' + cells + '</tr>');
+      });
     });
   }
-  $('tDesc').innerHTML = tBox.join(''); $('tDescBox').hidden = !tBox.length;
+  $('tDesc').innerHTML = tBox.length ? '<table class="ttable"><thead><tr><th>Leg</th>' + SPEEDS.map(k => '<th class="num">' + k + ' kt</th>').join('') + '</tr></thead><tbody>' + tBox.join('') + '</tbody></table>' : ''; $('tDescBox').hidden = !tBox.length;
   $('rateWhat').textContent = isNP ? 'on the SCDA' : 'on the glide path';
   if (Number.isFinite(grad) && grad > 0) $('rates').innerHTML = SPEEDS.map(s => '<div class="rate"><span class="gs">' + s + ' KT</span><span class="fpm">' + fmtInt(rateFpm(grad, s)) + '</span></div>').join('');
   R.grad = grad;
@@ -1009,6 +1005,27 @@ function update() {
 }
 
 // ======================= side view =======================
+// T legs placed along the approach: the IAF and each fix between, at their distance from the threshold through the IF.
+function tChainsFor(R, ifI, dist) {
+  const out = [];
+  if (ifI < 0 || !Number.isFinite(dist[ifI])) return out;
+  R.tf.forEach((t, k) => {
+    const legPts = [{ n: t.n || (k ? 'Right' : 'Left') + ' IAF', a: t.a, d: t.d, c: R.tCor[k] }].concat(t.steps.map((x, j) => ({ n: x.n || 'Fix ' + (j + 1), a: x.a, d: x.d, c: R.tStepCor[k][j] })));
+    if (!Number.isFinite(t.a)) return;
+    // place what can be placed: walk back from the IF while distances are known
+    const chain = [];
+    let toIF = 0;
+    for (let j = legPts.length - 1; j >= 0; j--) {
+      if (!(legPts[j].d > 0)) break;
+      toIF += legPts[j].d;
+      const q = legPts[j];
+      if (Number.isFinite(q.a)) chain.unshift({ d: dist[ifI] + toIF, a: q.a, c: q.c && q.c.add ? q.c.fin : NaN, name: q.n, t: true, side: k, iaf: j === 0 });
+    }
+    if (chain.length) out.push(chain);
+  });
+  return out;
+}
+
 // Non-precision: the SCDA Calculator's side view (runway on the left, fixes and the path working outward).
 function drawScda(R) {
   const el = $('diagram'), res = R.np, rows = R.npRows, n = rows.length;
@@ -1023,8 +1040,11 @@ function drawScda(R) {
   const W = 800, H = 360, L = 64, Rm = 24, T = 36, B = 92;
   const pw = W - L - Rm, ph = H - T - B;
   const pathOuter = Number.isFinite(res.todDist) ? res.todDist : res.toThr[n - 1];
-  const xMax = Math.max(pathOuter, res.toThr[n - 1]) * 1.04 || 1;
-  const ys = [res.end, mda, tod].concat(fixes.map(f => f.a)).concat([res.path[n - 1]]).filter(Number.isFinite);
+  // T legs drawn at the same altitudes the SCDA uses (corrected when it is built from corrected altitudes)
+  const tCh = tChainsFor(R, R.fx.findIndex(f => f.r === 'IF'), R.dist).map(c => c.map(q => Object.assign({}, q, { a: R.useCorr && Number.isFinite(q.c) ? q.c : q.a, cold: R.useCorr && Number.isFinite(q.c) })));
+  const tAll = [].concat(...tCh);
+  const xMax = Math.max(pathOuter, res.toThr[n - 1], ...tAll.map(q => q.d)) * 1.04 || 1;
+  const ys = [res.end, mda, tod].concat(fixes.map(f => f.a), tAll.map(q => q.a)).concat([res.path[n - 1]]).filter(Number.isFinite);
   const yLo0 = Math.min(thrElev, ...ys), yHi0 = Math.max(...ys);
   const span = Math.max(yHi0 - yLo0, 100);
   const yLo = yLo0 - span * 0.1, yHi = yHi0 + span * 0.14;
@@ -1061,6 +1081,21 @@ function drawScda(R) {
     s += '<text class="t-cross" x="' + (x - 9) + '" y="' + (Y(Math.min(f.p, yPathOuter)) - 10) + '" text-anchor="end">' + f0(f.disp) + (f.cold ? snow : '') + '</text>';
     s += '<text class="t-name" x="' + x + '" y="' + (T + ph + 18) + '" text-anchor="middle">' + esc(f.name) + '</text>';
   });
+  // T legs: IAF through the fixes between to the IF
+  const ifIx = R.fx.findIndex(f => f.r === 'IF');
+  tCh.forEach(tc => {
+    let d = 'M' + X(tc[0].d) + ' ' + Y(tc[0].a);
+    tc.slice(1).forEach(q => { d += ' L' + X(q.d) + ' ' + Y(q.a); });
+    const ifA = ifIx >= 0 && ifIx < rows.length ? rows[ifIx].a : NaN;
+    if (Number.isFinite(ifA)) d += ' L' + X(R.dist[ifIx]) + ' ' + Y(ifA);
+    s += '<path d="' + d + '" fill="none" stroke="var(--ink)" stroke-width="2" stroke-dasharray="6 4"/>';
+    tc.forEach(q => {
+      s += '<line class="drop" x1="' + X(q.d) + '" x2="' + X(q.d) + '" y1="' + Y(q.a) + '" y2="' + (T + ph) + '"/>';
+      s += '<circle class="pt" cx="' + X(q.d) + '" cy="' + Y(q.a) + '" r="4.5"/>';
+      s += '<text class="t-lab' + (q.cold ? ' cold' : '') + '" x="' + X(q.d) + '" y="' + (Y(q.a) + 22) + '" text-anchor="middle">' + f0(q.a) + '</text>';
+      s += '<text class="t-name" x="' + X(q.d) + '" y="' + (Y(q.a) - 12) + '" text-anchor="middle">' + esc(q.name) + '</text>';
+    });
+  });
   if (Number.isFinite(res.todDist)) {
     const x = X(res.todDist), y = Y(tod);
     s += '<path d="M' + (x - 7) + ' ' + (y - 14) + ' L' + (x + 7) + ' ' + (y - 14) + ' L' + x + ' ' + (y - 2) + ' Z" fill="var(--crit)"/>';
@@ -1091,15 +1126,8 @@ function drawDiagram(R) {
   const pts = R.fx.map((f, i) => ({ d: R.dist[i], a: f.a, c: R.fixCor[i] && R.fixCor[i].add ? R.fixCor[i].fin : NaN, name: R.label(i), faf: i === R.fafIdx, i: i })).filter(p => Number.isFinite(p.d) && Number.isFinite(p.a));
   const ifI = R.fx.findIndex(f => f.r === 'IF');
   const tPts = [];
-  const tChains = [];
-  if (ifI >= 0 && Number.isFinite(R.dist[ifI])) R.tf.forEach((t, k) => {
-    const legPts = [{ n: t.n || (k ? 'Right' : 'Left') + ' IAF', a: t.a, d: t.d, c: R.tCor[k] }].concat(t.steps.map((x, j) => ({ n: x.n || 'Point ' + (j + 1), a: x.a, d: x.d, c: R.tStepCor[k][j] })));
-    if (!Number.isFinite(t.a) || legPts.some(q => !(q.d > 0))) return;
-    let toIF = legPts.reduce((a, q) => a + q.d, 0);
-    const chain = [];
-    legPts.forEach((q, j) => { if (Number.isFinite(q.a)) chain.push({ d: R.dist[ifI] + toIF, a: q.a, c: q.c && q.c.add ? q.c.fin : NaN, name: q.n, t: true, side: k, iaf: j === 0 }); toIF -= q.d; });
-    tChains.push(chain); tPts.push(...chain);
-  });
+  const tChains = tChainsFor(R, ifI, R.dist);
+  tChains.forEach(c => tPts.push(...c));
   pts.push(...tPts);
   if (!Number.isFinite(R.tdze) || !pts.length) { el.hidden = true; return; }
   const W = 800, H = 370, L = 62, Rm = 22, T = 34, B = (R.isNP ? 40 : 86), pw = W - L - Rm, ph = H - T - B;
@@ -1217,9 +1245,7 @@ function buildReport() {
   if (R.tdesc.length) {
     L.push(''); L.push('T FIX TO IF DESCENT');
     R.tdesc.forEach(t => {
-      L.push('  ' + t.side + ' ' + t.nm + ': ' + (t.none ? 'no descent' : fmtInt(t.g) + ' ft/NM, ' + fmtDec(t.ang, 2) + ' deg, ' + fmtInt(t.hi) + ' to ' + fmtInt(t.lo) + ' ft in ' + fmtNM(t.d) + ' NM' + (t.cor ? ' (corrected)' : '') + '; ' + SPEEDS.map(k => k + ' kt ' + fmtInt(rateFpm(t.g, k))).join(', ') + ' ft/min'));
-      if (t.below && t.below.length) L.push('    A constant descent goes below ' + t.below.join(', ') + '. Descend leg by leg.');
-      (t.legs || []).forEach(l => L.push('    ' + l.from + ' to ' + l.to + ': ' + (l.g > 0 ? fmtInt(l.g) + ' ft/NM, ' : 'level, ') + fmtInt(l.a1) + ' to ' + fmtInt(l.a2) + ' ft in ' + fmtNM(l.d) + ' NM' + (l.g > 0 ? '; ' + SPEEDS.map(k => k + ' kt ' + fmtInt(rateFpm(l.g, k))).join(', ') + ' ft/min' : '')));
+      t.legs.forEach((l, j) => L.push('  ' + (j ? '' : t.side + ' ') + l.from + ' to ' + l.to + (t.cor && !j ? ' (corrected)' : '') + ': ' + (l.g > 0 ? SPEEDS.map(k => k + ' kt ' + fmtInt(rateFpm(l.g, k))).join(', ') + ' ft/min' : Number.isFinite(l.g) ? 'level' : '-')));
     });
     L.push('');
   }
@@ -1518,7 +1544,7 @@ loadAll(); update();
 <script>
 (function () {
   var el = document.getElementById('offlineStatus');
-  var CACHE = 'appcalc-v8', NEED = 6, done = false;
+  var CACHE = 'appcalc-v9', NEED = 6, done = false;
   function set(cls, txt) { el.className = 'pill ' + cls; el.textContent = txt; }
   function fail(txt) { if (!done) set('off', txt); }
   if (!('serviceWorker' in navigator)) { set('off', 'This view cannot save the app. Open the site in Safari and add it from there.'); return; }

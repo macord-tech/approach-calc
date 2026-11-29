@@ -163,13 +163,14 @@
   .diagram .t-mda { fill: var(--crit); font-weight: 700; font-size: 15px; }
   .diagram .dim { stroke: var(--muted); stroke-width: 1; }
   .diagram .rwy { fill: var(--ink); }
-  :root { --cold: #1F5FA8; }
+  :root { --cold: #1F5FA8; --gs: #1E8C4E; }
+  .diagram .gs-flown { stroke: var(--gs); stroke-width: 4; stroke-linecap: round; }
   .diagram .cold-s { stroke: var(--cold); } .diagram .cold-f, .diagram .t-cold { fill: var(--cold); }
   .diagram .t-lab.cold, .diagram .snow { fill: #1F5FA8; }
   @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .diagram .t-lab.cold, :root:not([data-theme="light"]) .diagram .snow { fill: #6FB4FF; } }
   :root[data-theme="dark"] .diagram .t-lab.cold, :root[data-theme="dark"] .diagram .snow { fill: #6FB4FF; }
-  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --cold: #6FB4FF; } }
-  :root[data-theme="dark"] { --cold: #6FB4FF; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --cold: #6FB4FF; --gs: #4CD38A; } }
+  :root[data-theme="dark"] { --cold: #6FB4FF; --gs: #4CD38A; }
   @media print { :root, :root[data-theme="dark"] { --cold: #000; } }
   @keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
   @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
@@ -1248,10 +1249,11 @@ function drawDiagram(R) {
           if (cd && !cd.level && cd.hold > 0.05) d += ' L' + X(tgt.d + cd.tod) + ' ' + Y(st.a);
           d += ' L' + X(tgt.d) + ' ' + Y(tgt.a);
         }
-        d += ' L' + X(gp.dPub) + ' ' + Y(gp.ia) + (Number.isFinite(gp.dDA) && gp.dDA < gp.dPub ? ' L' + X(gp.dDA) + ' ' + Y(gp.base + gp.grad * gp.dDA) : ' L' + X(0) + ' ' + Y(gp.base));
+        d += ' L' + X(gp.dPub) + ' ' + Y(gp.ia);
         s += '<path d="' + d + '" fill="none" stroke="var(--ink)" stroke-width="3" stroke-linejoin="round"/>';
       });
-      if (!starts.length) s += '<path d="M' + X(gp.dPub) + ' ' + Y(gp.ia) + ' L' + X(Number.isFinite(gp.dDA) ? gp.dDA : 0) + ' ' + Y(gp.base + gp.grad * (Number.isFinite(gp.dDA) ? gp.dDA : 0)) + '" fill="none" stroke="var(--ink)" stroke-width="3"/>';
+      // the glide path flown, from the intercept down to the touchdown zone, in green
+      s += '<line x1="' + X(gp.dPub) + '" y1="' + Y(gp.ia) + '" x2="' + X(0) + '" y2="' + Y(gp.base) + '" class="gs-flown"/>';
       if (Number.isFinite(gp.dDA) && gp.dDA < gp.dPub) s += '<circle cx="' + X(gp.dDA) + '" cy="' + Y(gp.base + gp.grad * gp.dDA) + '" r="5" fill="var(--surface)" style="stroke:var(--crit)" stroke-width="2"/>';
     }
     s += '<text x="' + (X(dEnd * .3) + 8) + '" y="' + (Y(gp.base + gp.grad * dEnd * .3) + 24) + '" class="t-lab">' + fmtDec(gp.gpa, 2) + '°</text>';
@@ -1634,7 +1636,7 @@ loadAll(); update();
 <script>
 (function () {
   var el = document.getElementById('offlineStatus');
-  var CACHE = 'appcalc-v14', NEED = 6, done = false;
+  var CACHE = 'appcalc-v15', NEED = 6, done = false;
   function set(cls, txt) { el.className = 'pill ' + cls; el.textContent = txt; }
   function fail(txt) { if (!done) set('off', txt); }
   if (!('serviceWorker' in navigator)) { set('off', 'This view cannot save the app. Open the site in Safari and add it from there.'); return; }

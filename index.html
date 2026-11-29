@@ -315,7 +315,7 @@
           <span class="lbl" id="l-type">Approach type</span>
           <div class="seg types" role="group" aria-labelledby="l-type" data-seg="type">
             <button type="button" data-v="ILS">ILS</button><button type="button" data-v="LPV">LPV</button><button type="button" data-v="LNAVVNAV">LNAV/VNAV</button><button type="button" data-v="LNAV">LNAV</button>
-            <button type="button" data-v="LOC">LOC</button><button type="button" data-v="LOCBC">LOC/BC</button><button type="button" data-v="VOR">VOR</button><button type="button" data-v="NDB">NDB</button>
+            <button type="button" data-v="LOC">LOC</button><button type="button" data-v="VOR">VOR</button><button type="button" data-v="NDB">NDB</button><button type="button" data-v="CIRCLING">Circling</button>
           </div>
         </div>
         <div class="field">
@@ -455,7 +455,7 @@
       <summary>How It Works</summary>
       <ul class="notes">
         <li><b>Cold weather correction</b> (every fix, T fix, sector altitude, missed approach altitude and the MDA/DA): CAP GEN altitude correction chart, or TC Accurate / Simplified from AC 500-020. Height is measured above the aerodrome elevation (the altimeter setting source); it defaults to the TDZE. CAP GEN rounds an MDA/DA up to the next 10 ft and any other altitude up to the next 100 ft.</li>
-        <li><b>SCDA</b> (LNAV, LOC, LOC/BC, VOR, NDB; AC 700-028): a constant angle from 50 ft over the TDZE outward through every fix entered, as in the SCDA Calculator. The steepest segment sets the angle, so the path is at or above every fix. The top of descent is optional: when entered, it shows where the path reaches that altitude, measured from the nearest fix inbound of it. "Cross at" adds a 100 ft buffer to the path height at each step-down fix (not used in the calculation).</li>
+        <li><b>SCDA</b> (LNAV, LOC, VOR, NDB and, for now, Circling; AC 700-028): a constant angle from 50 ft over the TDZE outward through every fix entered, as in the SCDA Calculator. The steepest segment sets the angle, so the path is at or above every fix. The top of descent is optional: when entered, it shows where the path reaches that altitude, measured from the nearest fix inbound of it. "Cross at" adds a 100 ft buffer to the path height at each step-down fix (not used in the calculation).</li>
         <li><b>LPV</b>: the vertical guidance comes alive at the fix before the FAF. The descent is worked out to that fix, from the IF and from each IAF, and its altitude is held until the glide path is met.</li>
         <li><b>T fix to IF</b>: one constant rate of descent from the IAF to the IF altitude at the IF. It is steep enough to stay at or above every fix between; if that means starting down after the IAF, it says how far to hold the IAF altitude first. The crossing altitude at each fix between is shown. Corrected altitudes are used when the temperature is entered.</li>
         <li><b>Glide slope intercept</b> (ILS, LPV, LNAV/VNAV): the IF altitude is held until the glide slope comes down to it, so it is always met from below, then the glide slope is followed to the DA. The intercept is where the glide slope, from the TCH over the threshold at the published angle, reaches the IF altitude. The FAF is crossed on the glide slope; its height there is shown with the chart altitude and, on a cold day, what the altimeter will read. The ILS glide slope and the LPV path are geometric and do not change with temperature, but the altimeter does: flown at the published altitude on a cold day the aircraft is lower and meets the glide path closer in. Flown at the corrected altitude it meets the path close to the published point.</li>
@@ -496,7 +496,7 @@ const TYPES = {
   LNAVVNAV: { name: 'LNAV/VNAV', path: 'baro', mins: 'DA' },
   LNAV: { name: 'LNAV', path: '', mins: 'MDA' },
   LOC: { name: 'LOC', path: '', mins: 'MDA' },
-  LOCBC: { name: 'LOC/BC', path: '', mins: 'MDA' },
+  CIRCLING: { name: 'Circling', path: '', mins: 'MDA' },
   VOR: { name: 'VOR', path: '', mins: 'MDA' },
   NDB: { name: 'NDB', path: '', mins: 'MDA' }
 };
@@ -519,6 +519,7 @@ const APPR_KEYS = ['appr', 'type', 'tdze', 'mins', 'tod', 'gpa', 'tch', 'vtemp',
 let state = Object.assign(blankApproach(), { temp: '', tU: 'C', method: 'capgen', thr: 'isa', use: 'corr' });
 try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && Array.isArray(s.fixes)) state = Object.assign(state, s); } catch (e) {}
 function normalise(s) {
+  if (s.type === 'LOCBC') s.type = 'LOC';
   if (!TYPES[s.type]) s.type = 'LNAV';
   if (['capgen', 'accurate', 'simplified'].indexOf(s.method) < 0) s.method = 'capgen';
   if (s.tU !== 'F') s.tU = 'C';
@@ -1547,7 +1548,7 @@ $('printBtn').addEventListener('click', () => { try { window.print(); } catch (e
     if (/\bILS\b/.test(u)) return 'ILS';
     if (/\bLPV\b/.test(u)) return 'LPV';
     if (/LNAV\s*[\/-]\s*VNAV/.test(u)) return 'LNAVVNAV';
-    if (/\bBC\b|LOC\s*\/\s*BC|BACK ?COURSE/.test(u)) return 'LOCBC';
+    if (/CIRCL/.test(u)) return 'CIRCLING';
     if (/\bLOC\b|\bLDA\b/.test(u)) return 'LOC';
     if (/\bVOR\b/.test(u)) return 'VOR';
     if (/\bNDB\b/.test(u)) return 'NDB';
@@ -1636,7 +1637,7 @@ loadAll(); update();
 <script>
 (function () {
   var el = document.getElementById('offlineStatus');
-  var CACHE = 'appcalc-v15', NEED = 6, done = false;
+  var CACHE = 'appcalc-v16', NEED = 6, done = false;
   function set(cls, txt) { el.className = 'pill ' + cls; el.textContent = txt; }
   function fail(txt) { if (!done) set('off', txt); }
   if (!('serviceWorker' in navigator)) { set('off', 'This view cannot save the app. Open the site in Safari and add it from there.'); return; }

@@ -1029,18 +1029,20 @@ function update() {
   const tBox = [];
   const okC = r => r && Number.isFinite(r.fin);
   // the fixes from the IF in to the target, each with its distance to the next one inward
-  const via = [];
+  const via = [], viaAll = [];
   // the end of the descent: the IF, the LPV guidance fix, or (circling) the MDA at the level-off point
   let tgt = tgI >= 0 ? { n: label(tgI), a: fx[tgI].a, c: fixCor[tgI] } : null;
   if (isCirc && !R.circ) tgt = null;
   else if (isCirc) {
     const lvl = R.circ.lvl;
     tgt = Number.isFinite(pubMins) ? { n: 'MDA at ' + fmtNM(lvl) + ' NM', a: pubMins, c: minsCor } : null;
-    // fixes outside the level-off point, from the outermost (the IF) in
-    const outer = fx.map((f, k) => k).filter(k => Number.isFinite(dist[k]) && dist[k] > lvl + 1e-9 && (ifI < 0 || k <= ifI)).sort((a, b) => dist[b] - dist[a]);
-    outer.forEach((k, j) => { const nxt = outer[j + 1]; via.push({ n: label(k), a: fx[k].a, d: nxt === undefined ? dist[k] - lvl : dist[k] - dist[nxt], c: fixCor[k], fix: true }); });
-    R.circ.via = outer;
-  } else if (ifI >= 0) for (let k = ifI; k > tgI; k--) via.push({ n: label(k), a: fx[k].a, d: fx[k].d, c: fixCor[k], fix: true });
+    // every fix outside the level-off point, from the outermost in
+    const outer = fx.map((f, k) => k).filter(k => Number.isFinite(dist[k]) && dist[k] > lvl + 1e-9).sort((a, b) => dist[b] - dist[a]);
+    outer.forEach((k, j) => { const nxt = outer[j + 1]; viaAll.push({ k: k, n: label(k), a: fx[k].a, d: nxt === undefined ? dist[k] - lvl : dist[k] - dist[nxt], c: fixCor[k], fix: true }); });
+  } else if (tgI >= 0) for (let k = fx.length - 1; k > tgI; k--) if (Number.isFinite(fx[k].a) || fx[k].n.trim() || Number.isFinite(fx[k].d)) viaAll.push({ k: k, n: label(k), a: fx[k].a, d: fx[k].d, c: fixCor[k], fix: true });
+  // the T legs join at the IF, so they take the fixes from the IF in; a straight-in start takes them all
+  viaAll.forEach(q => { if (ifI < 0 || q.k <= ifI) via.push(q); });
+  R.viaAll = viaAll.map(q => q.k); R.via = via.map(q => q.k);
   function descentRow(title0, legPts) {
     const useC = tUse && okC(tgt.c) && legPts.every(q => !Number.isFinite(q.a) || okC(q.c));
     const alt = q => useC && okC(q.c) ? q.c.fin : q.a;
@@ -1055,15 +1057,24 @@ function update() {
     if (!cd) { tBox.push('<tr class="tfirst"><td class="wide" data-l="Leg">' + title + '</td><td class="tnote" colspan="' + span + '">enter the altitudes</td></tr>'); return; }
     if (cd.level) { tBox.push('<tr class="tfirst"><td class="wide" data-l="Leg">' + title + '</td><td class="tnote" colspan="' + span + '">level, no descent</td></tr>'); R.tdesc.push({ side: title0.replace(/ · $/, ''), names: names, cor: useC, level: true }); return; }
     const notes = [];
-    if (cd.hold > 0.05) notes.push('hold ' + fmtInt(cpts[0].a) + ' ft for ' + fmtNM(cd.hold) + ' NM after ' + cpts[0].n + ', then descend');
+    if (cd.hold > 0.05) {
+      // say where the descent starts from the last fix passed before it
+      let pf = cpts[0];
+      cpts.forEach(q => { if (q.x >= cd.tod - 1e-9 && q.x < pf.x) pf = q; });
+      const after = pf.x - cd.tod;
+      notes.push('hold ' + fmtInt(cpts[0].a) + ' ft, start down ' + (after < 0.05 ? 'at ' + pf.n : fmtNM(after) + ' NM after ' + pf.n));
+    }
     cpts.slice(1).forEach(q => notes.push('cross ' + q.n + ' at ' + fmtInt(cd.at(q.x)) + ' ft' + (Number.isFinite(q.a) ? ' (min ' + fmtInt(q.a) + ')' : '')));
     R.tdesc.push({ side: title0.replace(/ · $/, ''), names: names, cor: useC, g: cd.g, notes: notes });
     tBox.push('<tr class="tfirst"><td class="wide" data-l="Leg">' + title + (notes.length ? '<span class="tsub">' + notes.map(esc).join(' · ') + '</span>' : '') + '</td>' +
       SPEEDS.map(k => '<td class="num" data-l="' + k + ' kt"><span class="out">' + fmtInt(rateFpm(cd.g, k)) + '</span></td>').join('') + '</tr>');
   }
-  if (tgt && Number.isFinite(tgt.a) && (!isCirc || via.length || tf.some(t => Number.isFinite(t.a)))) {
+  if (tgt && Number.isFinite(tgt.a)) {
     // on an LPV, from the IF itself to the guidance fix; circling, from the outermost fix to the MDA
-    if ((R.tgLpv || isCirc) && via.length) descentRow(isCirc && R.circ.via[0] !== ifI ? '' : 'IF · ', via);
+    // straight in from a fix outside the IF (an IAF on the fix list)
+    const beyond = viaAll.length && ifI >= 0 && viaAll[0].k > ifI;
+    if (beyond) descentRow(fx[viaAll[0].k].r === 'IAF' ? 'IAF · ' : '', viaAll);
+    if ((R.tgLpv || isCirc) && via.length && (!beyond || via[0].k === ifI)) descentRow(ifI >= 0 && via[0].k === ifI ? 'IF · ' : '', via);
     tf.forEach((t, i) => {
       if (!Number.isFinite(t.a)) return;
       const side = i ? 'Right' : 'Left';
@@ -1071,7 +1082,7 @@ function update() {
       descentRow(side + ' · ', legPts);
     });
   } else if (!isCirc && tf.some(t => Number.isFinite(t.a))) warns.push('Mark the IF and enter its altitude to work out the descent from the T fixes.');
-  $('tDescTitle').textContent = isCirc ? 'Descent to the MDA' : R.tgLpv ? 'Descent to ' + R.tgName + ' (LPV guidance)' : 'T fix to IF descent';
+  $('tDescTitle').textContent = isCirc ? 'Descent to the MDA' : R.tgLpv ? 'Descent to ' + R.tgName + ' (LPV guidance)' : 'Descent to the IF';
   R.tgTitle = $('tDescTitle').textContent;
   $('tDesc').innerHTML = tBox.length ? '<table class="ttable"><thead><tr><th>Leg</th>' + SPEEDS.map(k => '<th class="num">' + k + ' kt</th>').join('') + '</tr></thead><tbody>' + tBox.join('') + '</tbody></table>' : ''; $('tDescBox').hidden = !tBox.length;
   $('rateWhat').textContent = isNP ? 'on the SCDA' : 'on the glide path';
@@ -1271,10 +1282,12 @@ function drawDiagram(R) {
   } else if (R.circ) {
     // circling: one constant descent from each IAF (or the outermost fix) to the MDA at the level-off point, then level
     const ifI2 = R.fx.findIndex(f => f.r === 'IF');
-    const viaP = pts.filter(p => !p.t && R.circ.via && R.circ.via.indexOf(p.i) >= 0).sort((a, b) => b.d - a.d);
+    const viaP = pts.filter(p => !p.t && R.via && R.via.indexOf(p.i) >= 0).sort((a, b) => b.d - a.d);
+    const allP = pts.filter(p => !p.t && R.viaAll && R.viaAll.indexOf(p.i) >= 0).sort((a, b) => b.d - a.d);
     const mPub = R.pubMins, lv = R.circ.lvl;
     if (Number.isFinite(mPub)) {
-      const starts = tChains.length ? tChains.map(tc => tc.concat(viaP)) : (viaP.length ? [viaP] : []);
+      const starts = tChains.map(tc => tc.concat(viaP));
+      if (allP.length && (allP.length > viaP.length || !starts.length)) starts.push(allP);
       starts.forEach(seq => {
         const st = seq[0];
         let d = 'M' + X(st.d) + ' ' + Y(st.a);
@@ -1295,7 +1308,10 @@ function drawDiagram(R) {
       // the profile: from each IAF (or the IF) one constant descent to the fix the altitude is held from, then level to the intercept
       const tgt = pts.find(p => !p.t && p.i === gp.iIdx);
       const via = pts.filter(p => !p.t && p.i > gp.iIdx && (ifI < 0 || p.i <= ifI)).sort((a, b) => b.d - a.d);
-      const starts = tChains.length ? tChains.map(tc => tc.concat(via)) : (via.length ? [via] : (tgt ? [[tgt]] : []));
+      const allV = pts.filter(p => !p.t && p.i > gp.iIdx).sort((a, b) => b.d - a.d);
+      const starts = tChains.map(tc => tc.concat(via));
+      if (allV.length > via.length || (!starts.length && via.length)) starts.push(allV);
+      if (!starts.length && tgt) starts.push([tgt]);
       starts.forEach(seq => {
         const st = seq[0];
         let d = 'M' + X(st.d) + ' ' + Y(st.a);
@@ -1694,7 +1710,7 @@ loadAll(); update();
 <script>
 (function () {
   var el = document.getElementById('offlineStatus');
-  var CACHE = 'appcalc-v17', NEED = 6, done = false;
+  var CACHE = 'appcalc-v18', NEED = 6, done = false;
   function set(cls, txt) { el.className = 'pill ' + cls; el.textContent = txt; }
   function fail(txt) { if (!done) set('off', txt); }
   if (!('serviceWorker' in navigator)) { set('off', 'This view cannot save the app. Open the site in Safari and add it from there.'); return; }

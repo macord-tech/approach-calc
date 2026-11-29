@@ -395,7 +395,7 @@
 
     <div class="tcols"><div>
   <h3>T fixes (IAFs)</h3>
-    <p class="hint">Toward the IF: each distance is to the next point, and the last one is to the IF. Use “+ Fix” for a fix between the IAF and the IF.</p>
+    <p class="hint">Toward the IF: each distance is to the next fix, and the last one is to the IF. Use “+ Fix” for a fix between the IAF and the IF; leave its altitude blank if it has none.</p>
     <table>
       <thead><tr><th>Side</th><th>Fix</th><th class="num">Published ft</th><th class="num">To next NM</th><th class="num">Cold corr.</th><th></th></tr></thead>
       <tbody id="tRows"></tbody>
@@ -1005,16 +1005,23 @@ function update() {
       const useC = tUse && okC(fixCor[ifI]) && legPts.every(q => !Number.isFinite(q.a) || okC(q.c));
       const alt = q => useC && okC(q.c) ? q.c.fin : q.a;
       const legs = [];
-      legPts.forEach((q, j) => {
-        const nx = legPts[j + 1], a1 = alt(q), a2 = nx ? alt(nx) : (useC ? fixCor[ifI].fin : fx[ifI].a);
-        legs.push({ from: q.n, to: nx ? nx.n : label(ifI), a1: a1, a2: a2, d: q.d, g: (q.d > 0 && Number.isFinite(a1) && Number.isFinite(a2)) ? (a1 - a2) / q.d : NaN });
-      });
+      const ifAlt = useC ? fixCor[ifI].fin : fx[ifI].a;
+      let j = 0;
+      while (j < legPts.length) {
+        // from this fix to the next one that has an altitude (or the IF), through any without one
+        const q = legPts[j], names = [q.n];
+        let d = q.d, k2 = j + 1;
+        while (k2 < legPts.length && !Number.isFinite(legPts[k2].a)) { names.push(legPts[k2].n); d = (d > 0 && legPts[k2].d > 0) ? d + legPts[k2].d : NaN; k2++; }
+        const nx = legPts[k2], a1 = alt(q), a2 = nx ? alt(nx) : ifAlt;
+        legs.push({ from: names.join(' → '), to: nx ? nx.n : label(ifI), a1: a1, a2: a2, d: d, g: (d > 0 && Number.isFinite(a1) && Number.isFinite(a2)) ? (a1 - a2) / d : NaN });
+        j = k2;
+      }
       R.tdesc.push({ side: side, nm: nm, cor: useC, legs: legs });
       legs.forEach((l, j) => {
         const name = '<b>' + (j ? '' : side + ' · ') + esc(l.from) + ' → ' + esc(l.to) + '</b>';
         let cells;
-        if (!(l.d > 0)) cells = '<td class="tnote" colspan="' + SPEEDS.length + '">enter the distance</td>';
-        else if (!Number.isFinite(l.g)) cells = '<td class="tnote" colspan="' + SPEEDS.length + '">enter the altitudes</td>';
+        if (!(l.d > 0)) cells = '<td class="tnote" colspan="' + SPEEDS.length + '">enter the distances</td>';
+        else if (!Number.isFinite(l.g)) cells = '<td class="tnote" colspan="' + SPEEDS.length + '">enter the IAF altitude</td>';
         else if (!(l.g > 0)) cells = '<td class="tnote" colspan="' + SPEEDS.length + '">level, no descent</td>';
         else cells = SPEEDS.map(k => '<td class="num" data-l="' + k + ' kt"><span class="out">' + fmtInt(rateFpm(l.g, k)) + '</span></td>').join('');
         tBox.push('<tr' + (j ? '' : ' class="tfirst"') + '><td class="wide" data-l="Leg">' + name + (useC && j === 0 ? ' <small class="hint">corrected</small>' : '') + '</td>' + cells + '</tr>');
@@ -1049,9 +1056,19 @@ function tChainsFor(R, ifI, dist) {
       if (!(legPts[j].d > 0)) break;
       toIF += legPts[j].d;
       const q = legPts[j];
-      if (Number.isFinite(q.a)) chain.unshift({ d: dist[ifI] + toIF, a: q.a, c: q.c && q.c.add ? q.c.fin : NaN, name: q.n, t: true, side: k, iaf: j === 0 });
+      chain.unshift({ d: dist[ifI] + toIF, a: q.a, c: q.c && q.c.add ? q.c.fin : NaN, name: q.n, t: true, side: k, iaf: j === 0, noAlt: !Number.isFinite(q.a) });
     }
-    if (chain.length) out.push(chain);
+    // a fix with no altitude is drawn on the straight line between the fixes either side of it
+    const ifA = R.fx[ifI].a, ifD = dist[ifI];
+    chain.forEach((q, j) => {
+      if (!q.noAlt) return;
+      let o = j - 1; while (o >= 0 && chain[o].noAlt) o--;
+      let i2 = j + 1; while (i2 < chain.length && chain[i2].noAlt) i2++;
+      const A = o >= 0 ? chain[o] : null, B = i2 < chain.length ? chain[i2] : (Number.isFinite(ifA) ? { d: ifD, a: ifA, c: NaN } : null);
+      if (A && B) { const f = (q.d - B.d) / (A.d - B.d); q.a = B.a + (A.a - B.a) * f; const ca = Number.isFinite(A.c) ? A.c : A.a, cb = Number.isFinite(B.c) ? B.c : B.a; q.cLine = cb + (ca - cb) * f; }
+    });
+    const placed = chain.filter(q => Number.isFinite(q.a));
+    if (placed.length && !placed[0].noAlt) out.push(placed);
   });
   return out;
 }
@@ -1071,7 +1088,7 @@ function drawScda(R) {
   const pw = W - L - Rm, ph = H - T - B;
   const pathOuter = Number.isFinite(res.todDist) ? res.todDist : res.toThr[n - 1];
   // T legs drawn at the same altitudes the SCDA uses (corrected when it is built from corrected altitudes)
-  const tCh = tChainsFor(R, R.fx.findIndex(f => f.r === 'IF'), R.dist).map(c => c.map(q => Object.assign({}, q, { a: R.useCorr && Number.isFinite(q.c) ? q.c : q.a, cold: R.useCorr && Number.isFinite(q.c) })));
+  const tCh = tChainsFor(R, R.fx.findIndex(f => f.r === 'IF'), R.dist).map(c => c.map(q => Object.assign({}, q, { a: q.noAlt ? (R.useCorr && Number.isFinite(q.cLine) ? q.cLine : q.a) : (R.useCorr && Number.isFinite(q.c) ? q.c : q.a), cold: !q.noAlt && R.useCorr && Number.isFinite(q.c) })));
   const tAll = [].concat(...tCh);
   const xMax = Math.max(pathOuter, res.toThr[n - 1], ...tAll.map(q => q.d)) * 1.04 || 1;
   const ys = [res.end, mda, tod].concat(fixes.map(f => f.a), tAll.map(q => q.a)).concat([res.path[n - 1]]).filter(Number.isFinite);
@@ -1122,7 +1139,7 @@ function drawScda(R) {
     tc.forEach(q => {
       s += '<line class="drop" x1="' + X(q.d) + '" x2="' + X(q.d) + '" y1="' + Y(q.a) + '" y2="' + (T + ph) + '"/>';
       s += '<circle class="pt" cx="' + X(q.d) + '" cy="' + Y(q.a) + '" r="4.5"/>';
-      s += '<text class="t-lab' + (q.cold ? ' cold' : '') + '" x="' + X(q.d) + '" y="' + (Y(q.a) + 22) + '" text-anchor="middle">' + f0(q.a) + '</text>';
+      if (!q.noAlt) s += '<text class="t-lab' + (q.cold ? ' cold' : '') + '" x="' + X(q.d) + '" y="' + (Y(q.a) + 22) + '" text-anchor="middle">' + f0(q.a) + '</text>';
       s += '<text class="t-name" x="' + X(q.d) + '" y="' + (Y(q.a) - 12) + '" text-anchor="middle">' + esc(q.name) + '</text>';
     });
   });
@@ -1219,6 +1236,12 @@ function drawDiagram(R) {
   }
   // fixes
   pts.forEach(p => {
+    if (p.noAlt) {
+      s += '<line x1="' + X(p.d) + '" y1="' + Y(p.a) + '" x2="' + X(p.d) + '" y2="' + Y(R.tdze) + '" stroke="var(--muted)" stroke-dasharray="3 4"/>';
+      s += '<circle cx="' + X(p.d) + '" cy="' + Y(p.a) + '" r="4" fill="var(--surface)" stroke="var(--ink)" stroke-width="2"/>';
+      s += '<text x="' + X(p.d) + '" y="' + (Y(p.a) - 12) + '" text-anchor="middle" class="t-name">' + esc(p.name) + '</text>';
+      return;
+    }
     s += '<line x1="' + X(p.d) + '" y1="' + Y(p.a) + '" x2="' + X(p.d) + '" y2="' + Y(R.tdze) + '" stroke="var(--muted)" stroke-dasharray="3 4"/>';
     if (Number.isFinite(p.c)) s += '<line x1="' + X(p.d) + '" y1="' + Y(p.a) + '" x2="' + X(p.d) + '" y2="' + Y(p.c) + '" class="cold-s" stroke-width="2"/><path d="M' + (X(p.d) - 6) + ' ' + Y(p.c) + ' l6 -6 l6 6 l-6 6 z" class="cold-f"/><text x="' + (X(p.d) + 9) + '" y="' + (Y(p.c) + 5) + '" class="t-lab cold" style="font-size:14px">' + f(p.c) + '<tspan class="snow" dx="3">\u2744\uFE0E</tspan></text>';
     s += '<circle cx="' + X(p.d) + '" cy="' + Y(p.a) + '" r="5" fill="var(--surface)" stroke="var(--ink)" stroke-width="2"/>';
@@ -1576,7 +1599,7 @@ loadAll(); update();
 <script>
 (function () {
   var el = document.getElementById('offlineStatus');
-  var CACHE = 'appcalc-v10', NEED = 6, done = false;
+  var CACHE = 'appcalc-v11', NEED = 6, done = false;
   function set(cls, txt) { el.className = 'pill ' + cls; el.textContent = txt; }
   function fail(txt) { if (!done) set('off', txt); }
   if (!('serviceWorker' in navigator)) { set('off', 'This view cannot save the app. Open the site in Safari and add it from there.'); return; }

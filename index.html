@@ -275,7 +275,7 @@
         </div>
         <div class="field np-only">
           <label class="lbl" for="tod">Top of descent</label>
-          <div class="inwrap"><input class="in" id="tod" inputmode="decimal" autocomplete="off" placeholder="FAF altitude"><span class="unit">ft</span></div>
+          <div class="inwrap"><input class="in" id="tod" inputmode="decimal" autocomplete="off" placeholder="optional"><span class="unit">ft</span></div>
         </div>
         <div class="field path-only">
           <label class="lbl" for="gpa">Glide path angle</label>
@@ -334,7 +334,7 @@
 
   <section class="panel" aria-labelledby="h-fix">
     <h2 id="h-fix">Fixes</h2>
-    <p class="hint">From the runway outward. Each distance is from the fix before it; the first is from the threshold. Mark the FAF.</p>
+    <p class="hint">From the runway outward. Each distance is from the fix before it; the first is from the threshold. Mark the FAF: ILS, LPV and LNAV/VNAV use it for the glide path intercept.</p>
     <table class="tbl-fix">
       <colgroup><col class="c-name"><col class="c-role"><col><col><col><col class="np-col"><col class="c-x"></colgroup>
       <thead><tr><th>Fix</th><th>Role</th><th class="num">Published ft</th><th class="num">Dist NM</th><th class="num">Cold corr.</th><th class="num np-col">Cross at</th><th></th></tr></thead>
@@ -366,7 +366,7 @@
         <div class="tile key"><dt>Descent angle</dt><dd id="np-ang">—</dd></div>
         <div class="tile"><dt>Gradient</dt><dd id="np-grad">—</dd></div>
         <div class="tile"><dt>Descent ratio</dt><dd id="np-ratio">—</dd></div>
-        <div class="tile"><dt>Start descent</dt><dd id="np-tod">—</dd></div>
+        <div class="tile"><dt>Top of descent</dt><dd id="np-tod">—</dd></div>
         <div class="tile"><dt>MDA reached</dt><dd id="np-mda">—</dd></div>
       </dl>
     </div>
@@ -387,7 +387,7 @@
       <summary>How this is worked out</summary>
       <ul class="notes">
         <li><b>Cold weather correction</b> (every fix, T fix, sector altitude and the MDA/DA): CAP GEN altitude correction chart, or TC Accurate / Simplified from AC 500-020. Height is measured above the aerodrome elevation (the altimeter setting source); it defaults to the TDZE. CAP GEN rounds an MDA/DA up to the next 10 ft and any other altitude up to the next 100 ft.</li>
-        <li><b>SCDA</b> (LNAV, LOC, LOC/BC, VOR, NDB; AC 700-028): a constant angle from 50 ft over the TDZE outward through every step-down fix to the FAF. The steepest segment sets the angle, so the path is at or above every fix. Descent starts where the path meets the FAF altitude, at or after the FAF. Enter a top of descent above the FAF altitude to carry the path out past the FAF through the fixes outside it. "Cross at" adds a 100 ft buffer to the path height at each step-down fix (not used in the calculation).</li>
+        <li><b>SCDA</b> (LNAV, LOC, LOC/BC, VOR, NDB; AC 700-028): a constant angle from 50 ft over the TDZE outward through every fix entered, as in the SCDA Calculator. The steepest segment sets the angle, so the path is at or above every fix. The top of descent is optional: when entered, it shows where the path reaches that altitude, measured from the nearest fix inbound of it. "Cross at" adds a 100 ft buffer to the path height at each step-down fix (not used in the calculation).</li>
         <li><b>Glide path intercept</b> (ILS, LPV, LNAV/VNAV): distance from the threshold where the glide path, from the TCH at the threshold at the published angle, reaches the intercept altitude (the FAF altitude). The ILS glide slope and the LPV path are geometric and do not change with temperature, but the altimeter does: flown at the published altitude on a cold day the aircraft is lower and meets the glide path closer in. Flown at the corrected altitude it meets the path close to the published point.</li>
         <li><b>LNAV/VNAV</b>: a baro-VNAV path is flown on the altimeter, so it is flatter and lower when it is cold. The angle shown is an estimate from the ISA deviation. Do not use baro-VNAV below the chart's temperature limit.</li>
       </ul>
@@ -782,20 +782,18 @@ function update() {
 
   if (!Number.isFinite(tdze)) warns.push('Enter the TDZE.');
   else if (isNP) {
-    // ---- SCDA through the step-down fixes to the FAF
-    let lastIdx = fafIdx;
-    if (lastIdx < 0) { const o = fx.findIndex(f => f.r === 'IF' || f.r === 'IAF'); lastIdx = (o < 0 ? fx.length : o) - 1; warns.push('Mark the FAF. Until then the SCDA uses every fix inside the IF.'); }
+    // ---- SCDA (as in the SCDA Calculator): a constant angle from 50 ft over the TDZE out through every fix entered.
+    // The top of descent is its own altitude, entered by the pilot; it is not the FAF.
+    let lastIdx = fx.length - 1;
+    while (lastIdx > 0 && !Number.isFinite(fx[lastIdx].a) && !Number.isFinite(fx[lastIdx].d)) lastIdx--;
     const useCorr = state.use === 'corr' && cx;
     if (state.use === 'corr' && !cx) warns.push('Enter the temperature to build the SCDA from corrected altitudes. Published altitudes are used until then.');
     const pick = i => (useCorr && fixCor[i] && Number.isFinite(fixCor[i].fin)) ? fixCor[i].fin : fx[i].a;
-    // Top of descent: blank = descend from the FAF altitude. An altitude above it carries the path out past the FAF
-    // through the fixes outside it, as the SCDA Calculator does.
     const todPub = num(state.tod), todCor = cor(todPub, false);
     const todOn = Number.isFinite(todPub);
-    if (todOn) { let o = fx.length - 1; while (o > 0 && !Number.isFinite(fx[o].a) && !Number.isFinite(fx[o].d)) o--; lastIdx = Math.max(lastIdx, o); }
     const rows = [];
     for (let i = 0; i <= lastIdx; i++) rows.push({ a: pick(i), d: fx[i].d });
-    const tod = todOn ? ((useCorr && todCor && Number.isFinite(todCor.fin)) ? todCor.fin : todPub) : (fafIdx >= 0 ? rows[fafIdx].a : (lastIdx >= 0 ? rows[lastIdx].a : NaN));
+    const tod = todOn ? ((useCorr && todCor && Number.isFinite(todCor.fin)) ? todCor.fin : todPub) : NaN;
     R.todAlt = tod;
     const res = rows.length ? profile(rows, tdze, 50, tod) : null;
     const effMins = (useCorr && minsCor && Number.isFinite(minsCor.fin)) ? minsCor.fin : pubMins;
@@ -810,12 +808,10 @@ function update() {
       if (Number.isFinite(res.todDist)) {
         // where the descent starts, measured from the nearest fix inbound of it (as in the SCDA Calculator)
         let nb = -1;
-        res.toThr.forEach((d, i) => { if (i <= lastIdx && Number.isFinite(rows[i].a) && d <= res.todDist + 1e-9 && (nb < 0 || d > res.toThr[nb])) nb = i; });
+        res.toThr.forEach((d, i) => { if (Number.isFinite(rows[i].a) && d <= res.todDist + 1e-9 && (nb < 0 || d > res.toThr[nb])) nb = i; });
         const back = nb < 0 ? 0 : res.todDist - res.toThr[nb];
-        let where = nb < 0 ? '' : (back < 0.05 ? 'at ' + label(nb) : fmtNM(back) + ' NM outside ' + label(nb));
-        if (!todOn && fafIdx >= 0) { const af = res.toThr[fafIdx] - res.todDist; where = af < 0.05 ? 'at the FAF' : fmtNM(af) + ' NM after the FAF'; }
+        const where = nb < 0 ? '' : (back < 0.05 ? 'at ' + label(nb) : fmtNM(back) + ' NM outside ' + label(nb));
         set('np-tod', fmtNM(res.todDist) + ' <small>NM from thr</small><span class="sub2">at ' + fmtInt(tod) + ' ft' + (where ? ' · ' + where : '') + '</span>');
-        if (todOn && fafIdx >= 0 && Number.isFinite(rows[fafIdx].a) && tod < rows[fafIdx].a) warns.push('The top of descent is below the FAF altitude.');
       }
       if (Number.isFinite(effMins)) {
         if (effMins > res.end) set('np-mda', fmtNM((effMins - res.end) / res.grad) + ' <small>NM from thr</small>');
@@ -965,7 +961,7 @@ function buildReport() {
   if (R.isNP) {
     L.push('SCDA (' + (R.useCorr ? 'corrected' : 'published') + ' altitudes)');
     L.push('  Angle ' + txt('np-ang') + '   Gradient ' + txt('np-grad') + '   Ratio ' + txt('np-ratio'));
-    L.push('  Start descent ' + txt('np-tod') + '   MDA reached ' + txt('np-mda'));
+    L.push('  Top of descent ' + txt('np-tod') + '   MDA reached ' + txt('np-mda'));
   } else {
     L.push('GLIDE PATH INTERCEPT');
     L.push('  Intercept altitude ' + txt('gp-alt'));
@@ -1268,7 +1264,7 @@ loadAll(); update();
 <script>
 (function () {
   var el = document.getElementById('offlineStatus');
-  var CACHE = 'appcalc-v2', NEED = 6, done = false;
+  var CACHE = 'appcalc-v3', NEED = 6, done = false;
   function set(cls, txt) { el.className = 'pill ' + cls; el.textContent = txt; }
   function fail(txt) { if (!done) set('off', txt); }
   if (!('serviceWorker' in navigator)) { set('off', 'This view cannot save the app. Open the site in Safari and add it from there.'); return; }
